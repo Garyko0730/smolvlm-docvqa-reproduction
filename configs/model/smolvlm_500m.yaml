@@ -1,0 +1,8 @@
+model:
+  id: HuggingFaceTB/SmolVLM-500M-Instruct
+  revision: main
+  trust_remote_code: false
+
+inference:
+  dataset_name: pixparse/docvqa-single-page-questions
+  split: validation[:8]
