@@ -21,36 +21,51 @@
 \usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
 
 %%%%%%%%% PAPER ID  - PLEASE UPDATE
-\def\paperID{*****} % *** Enter the Paper ID here
+\def\paperID{course-project} % Internal course-paper identifier
 \def\confName{CVPR}
 \def\confYear{2026}
 
 %%%%%%%%% TITLE - PLEASE UPDATE
-\title{\LaTeX\ Author Guidelines for \confName~Proceedings}
+\title{Reproducing Lightweight DocVQA with SmolVLM-500M and QLoRA}
 
 %%%%%%%%% AUTHORS - PLEASE UPDATE
-\author{First Author\\
-Institution1\\
-Institution1 address\\
-{\tt\small firstauthor@i1.org}
-% For a paper whose authors are all at the same institution,
-% omit the following lines up until the closing ``}''.
-% Additional authors and addresses can be added with ``\and'',
-% just like the second author.
-% To save space, use either the email address or home page, not both
-\and
-Second Author\\
-Institution2\\
-First line of institution2 address\\
-{\tt\small secondauthor@i2.org}
+\author{KoPang\\
+Jinan University\\
+Guangzhou, China\\
+{\tt\small kopang0730@stu2021.jnu.edu.cn}
 }
 
 \begin{document}
 \maketitle
-\input{sec/0_abstract}    
-\input{sec/1_intro}
-\input{sec/2_formatting}
-\input{sec/3_finalcopy}
+\begin{abstract}
+This draft paper studies whether SmolVLM-500M can serve as a lightweight DocVQA baseline under a single consumer GPU budget. The project compares zero-shot baseline inference and QLoRA adaptation on the DocVQA benchmark, reports exact-match accuracy, and exports paper-ready tables and figures from the same repository. Quantitative results and deeper analysis will be filled in after the full training and evaluation runs complete, but the current template already mirrors the final paper structure and artifact flow.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:introduction}
+Document visual question answering requires a model to combine text understanding, layout cues, and visual grounding on scanned pages or document images. This course project focuses on a lightweight reproduction setting: SmolVLM-500M is used as the base multimodal model, and the full workflow is constrained to a single consumer GPU so that the system remains reproducible on modest hardware.
+
+This paper is organized around three concrete goals. First, we establish a runnable baseline inference pipeline on DocVQA. Second, we add a QLoRA fine-tuning recipe that preserves the low-memory profile of the base model. Third, we connect the training and evaluation outputs to paper assets so that tables and figures can be regenerated from code rather than edited manually.
+
+\section{Related Work}
+\label{sec:related_work}
+This section will summarize prior work in document understanding, DocVQA benchmarks, and lightweight multimodal language models. The final version should position SmolVLM against larger vision-language models, highlight parameter-efficient adaptation methods such as LoRA and QLoRA, and explain why compact models remain relevant for constrained research environments.
+
+\section{Method}
+\label{sec:method}
+The method section will describe the end-to-end reproduction pipeline. It will introduce the SmolVLM-500M backbone, the DocVQA data interface, the prompt and answer formatting used for baseline inference, and the QLoRA configuration used for adaptation. It will also document implementation choices that matter for reproducibility, including runtime environment, batch sizing, mixed precision, and output artifact conventions.
+
+\section{Experiments}
+\label{sec:experiments}
+The experiments section will report the hardware budget, software environment, dataset split usage, and training/evaluation procedure. In the current project plan, all experiments are designed to run through WSL2 with a Miniconda-managed environment and a single GTX 1080 Ti. This section should later expand into a concise protocol description covering baseline evaluation, QLoRA tuning, and any ablations that fit the course schedule.
+
+\section{Results}
+\label{sec:results}
+The results section will present exact-match accuracy together with exported tables and lightweight figures produced by the repository scripts. Once full runs are available, this section should compare the zero-shot baseline against the QLoRA-adapted model, discuss failure cases on document reasoning questions, and connect the observed trade-offs to the lightweight deployment target.
+
+\section{Conclusion}
+\label{sec:conclusion}
+The conclusion will summarize what this reproduction shows about compact multimodal models for DocVQA. It should emphasize the practical lessons from running the workflow on limited hardware, note the main limitations of the current setup, and outline the most realistic next steps for improving accuracy without abandoning the lightweight design goal.
 {
     \small
     \bibliographystyle{ieeenat_fullname}
