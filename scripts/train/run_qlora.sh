@@ -1,3 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-python src/training/train_qlora.py "$@"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+python "${REPO_ROOT}/src/training/train_qlora.py" "$@"

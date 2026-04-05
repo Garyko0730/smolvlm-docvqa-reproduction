@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 import torch
@@ -16,22 +16,29 @@ if str(REPO_ROOT) not in sys.path:
 from src.data.docvqa_dataset import load_formatted_docvqa_dataset
 
 
+def positive_int(value: str) -> int:
+    parsed = int(value)
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return parsed
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="QLoRA training scaffold for SmolVLM DocVQA.")
     parser.add_argument(
         "--config",
-        default="configs/train/qlora.yaml",
+        default=str(REPO_ROOT / "configs" / "train" / "qlora.yaml"),
         help="Path to training configuration YAML.",
     )
     parser.add_argument(
         "--max_train_samples",
-        type=int,
+        type=positive_int,
         default=None,
         help="Optional cap on the number of training samples.",
     )
     parser.add_argument(
         "--max_steps",
-        type=int,
+        type=positive_int,
         default=None,
         help="Maximum number of optimizer steps for smoke runs.",
     )
@@ -39,8 +46,25 @@ def parse_args() -> argparse.Namespace:
 
 
 def load_config(config_path: str) -> dict[str, Any]:
-    with open(config_path, "r", encoding="utf-8") as handle:
+    resolved_path = Path(config_path)
+
+    with open(resolved_path, "r", encoding="utf-8") as handle:
         return yaml.safe_load(handle)
+
+
+def resolve_output_dir(output_dir: str) -> str:
+    windows_path = PureWindowsPath(output_dir)
+    if windows_path.drive and not windows_path.root:
+        raise ValueError(
+            "Drive-relative output_dir values are unsupported. Use a repo-relative path or an absolute path."
+        )
+    if windows_path.drive and windows_path.root:
+        return output_dir
+
+    resolved_path = Path(output_dir)
+    if resolved_path.is_absolute():
+        return str(resolved_path)
+    return str(REPO_ROOT / resolved_path)
 
 
 def build_lora_config(raw_config: dict[str, Any]) -> Any:
@@ -113,6 +137,7 @@ def main() -> None:
         dataset_name=dataset_cfg["name"],
         split=dataset_cfg["split"],
         max_train_samples=max_train_samples,
+        allow_synthetic_fallback=bool(dataset_cfg.get("allow_synthetic_fallback", False)),
     )
     tokenized_dataset = raw_dataset.map(
         lambda row: encode_text(row, max_length=max_length),
@@ -133,7 +158,7 @@ def main() -> None:
     model = get_peft_model(base_model, lora_config)
 
     training_args = TrainingArguments(
-        output_dir=train_cfg["output_dir"],
+        output_dir=resolve_output_dir(train_cfg["output_dir"]),
         per_device_train_batch_size=train_cfg["per_device_train_batch_size"],
         gradient_accumulation_steps=train_cfg["gradient_accumulation_steps"],
         num_train_epochs=train_cfg["num_train_epochs"],

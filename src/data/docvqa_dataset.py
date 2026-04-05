@@ -15,6 +15,7 @@ def load_formatted_docvqa_dataset(
     dataset_name: str,
     split: str,
     max_train_samples: int | None = None,
+    allow_synthetic_fallback: bool = False,
 ) -> Any:
     try:
         from datasets import Dataset, load_dataset
@@ -25,7 +26,9 @@ def load_formatted_docvqa_dataset(
 
     try:
         dataset = load_dataset(dataset_name, split=split)
-    except Exception as exc:  # pragma: no cover - fallback path depends on environment/network.
+    except Exception as exc:  # pragma: no cover - depends on environment/network.
+        if not allow_synthetic_fallback:
+            raise
         print(
             f"Warning: failed to load '{dataset_name}' ({exc}). "
             "Using a tiny synthetic fallback dataset for scaffold smoke testing."

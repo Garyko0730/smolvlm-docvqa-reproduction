@@ -1,0 +1,245 @@
+from __future__ import annotations
+
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import types
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from src.data.docvqa_dataset import load_formatted_docvqa_dataset
+from src.training import train_qlora
+
+
+class _FakeDataset:
+    def __init__(self, rows):
+        self.rows = list(rows)
+
+    @classmethod
+    def from_list(cls, rows):
+        return cls(rows)
+
+    def map(self, fn):
+        return _FakeDataset([fn(row) for row in self.rows])
+
+    def select(self, indices):
+        return _FakeDataset([self.rows[index] for index in indices])
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __getitem__(self, index):
+        return self.rows[index]
+
+
+def _build_fake_datasets_module(load_dataset_impl):
+    fake_module = types.ModuleType("datasets")
+    fake_module.Dataset = _FakeDataset
+    fake_module.load_dataset = load_dataset_impl
+    return fake_module
+
+
+class Task4ScaffoldTests(unittest.TestCase):
+    def test_load_dataset_error_raises_by_default(self) -> None:
+        def _raise_error(*args, **kwargs):
+            raise RuntimeError("bad auth token")
+
+        fake_module = _build_fake_datasets_module(_raise_error)
+
+        with mock.patch.dict(sys.modules, {"datasets": fake_module}):
+            with self.assertRaisesRegex(RuntimeError, "bad auth token"):
+                load_formatted_docvqa_dataset("fake/docvqa", "train")
+
+    def test_allow_synthetic_fallback_returns_synthetic_dataset(self) -> None:
+        def _raise_error(*args, **kwargs):
+            raise RuntimeError("network down")
+
+        fake_module = _build_fake_datasets_module(_raise_error)
+
+        with mock.patch.dict(sys.modules, {"datasets": fake_module}):
+            dataset = load_formatted_docvqa_dataset(
+                "fake/docvqa",
+                "train",
+                allow_synthetic_fallback=True,
+            )
+
+        self.assertEqual(len(dataset), 16)
+        self.assertEqual(dataset[0]["question"], "Synthetic question 0?")
+
+    def test_parse_args_default_config_points_to_repo_file_from_any_cwd(self) -> None:
+        original_cwd = Path.cwd()
+        with TemporaryDirectory() as temp_dir:
+            os.chdir(temp_dir)
+            try:
+                with mock.patch.object(sys, "argv", ["train_qlora.py"]):
+                    args = train_qlora.parse_args()
+            finally:
+                os.chdir(original_cwd)
+
+        config = train_qlora.load_config(args.config)
+        self.assertEqual(config["dataset"]["name"], "pixparse/docvqa-single-page-questions")
+
+    def test_explicit_relative_config_path_resolves_from_caller_cwd(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            config_path = temp_path / "local_config.yaml"
+            config_path.write_text("marker: caller-cwd\n", encoding="utf-8")
+
+            original_cwd = Path.cwd()
+            os.chdir(temp_path)
+            try:
+                with mock.patch.object(sys, "argv", ["train_qlora.py", "--config", "local_config.yaml"]):
+                    args = train_qlora.parse_args()
+                config = train_qlora.load_config(args.config)
+            finally:
+                os.chdir(original_cwd)
+
+        self.assertEqual(config["marker"], "caller-cwd")
+
+    def test_resolve_output_dir_anchors_relative_path_to_repo_root(self) -> None:
+        resolved = train_qlora.resolve_output_dir("outputs/checkpoints/qlora_scaffold")
+        self.assertEqual(
+            Path(resolved),
+            REPO_ROOT / "outputs" / "checkpoints" / "qlora_scaffold",
+        )
+
+    def test_resolve_output_dir_rejects_drive_relative_windows_path(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Drive-relative output_dir values are unsupported"):
+            train_qlora.resolve_output_dir(r"C:foo")
+
+    def test_explicit_relative_config_keeps_caller_path_and_repo_output_anchor(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            config_path = temp_path / "local_config.yaml"
+            config_path.write_text(
+                "training:\n"
+                "  output_dir: outputs/from-custom-config\n",
+                encoding="utf-8",
+            )
+
+            original_cwd = Path.cwd()
+            os.chdir(temp_path)
+            try:
+                with mock.patch.object(sys, "argv", ["train_qlora.py", "--config", "local_config.yaml"]):
+                    args = train_qlora.parse_args()
+                config = train_qlora.load_config(args.config)
+            finally:
+                os.chdir(original_cwd)
+
+        self.assertEqual(args.config, "local_config.yaml")
+        self.assertEqual(
+            Path(train_qlora.resolve_output_dir(config["training"]["output_dir"])),
+            REPO_ROOT / "outputs" / "from-custom-config",
+        )
+
+    def test_run_wrapper_from_outside_repo_preserves_caller_cwd_for_relative_config(self) -> None:
+        bash_path = shutil.which("bash")
+        if bash_path is None:
+            self.skipTest("bash is required to execute scripts/train/run_qlora.sh")
+
+        wrapper = REPO_ROOT / "scripts" / "train" / "run_qlora.sh"
+        with TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            fake_bin = temp_root / "fake-bin"
+            outside_dir = temp_root / "outside"
+            fake_bin.mkdir()
+            outside_dir.mkdir()
+            (outside_dir / "local_config.yaml").write_text(
+                "marker: caller-cwd\n"
+                "training:\n"
+                "  output_dir: outputs/from-wrapper\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+
+            fake_python = fake_bin / "python"
+            fake_python.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "printf 'CWD=%s\\n' \"$(pwd)\"\n"
+                "printf 'ARG=%s\\n' \"$@\"\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            fake_python.chmod(0o755)
+
+            def to_bash_path(path: Path) -> str:
+                if bash_path.lower().endswith("system32\\bash.exe"):
+                    wsl_path = shutil.which("wsl.exe") or shutil.which("wsl")
+                    if wsl_path is None:
+                        self.skipTest("wsl.exe is required to translate paths for WSL bash")
+                    return subprocess.run(
+                        [wsl_path, "wslpath", "-a", str(path).replace("\\", "/")],
+                        capture_output=True,
+                        check=True,
+                    ).stdout.decode("utf-8", errors="strict").strip()
+                return str(path)
+
+            wrapper_path = to_bash_path(wrapper)
+            fake_bin_path = to_bash_path(fake_bin)
+            outside_dir_path = to_bash_path(outside_dir)
+
+            bash_script = (
+                "set -euo pipefail\n"
+                f"export PATH={shlex.quote(fake_bin_path)}:/usr/bin:/bin\n"
+                f"cd {shlex.quote(outside_dir_path)}\n"
+                f"{shlex.quote(wrapper_path)} --config local_config.yaml\n"
+            )
+            completed = subprocess.run([bash_path, "-lc", bash_script], capture_output=True)
+
+            original_cwd = Path.cwd()
+            os.chdir(outside_dir)
+            try:
+                config = train_qlora.load_config("local_config.yaml")
+            finally:
+                os.chdir(original_cwd)
+
+        stdout = completed.stdout.decode("utf-8", errors="replace")
+        stderr = completed.stderr.decode("utf-8", errors="replace")
+        self.assertEqual(
+            completed.returncode,
+            0,
+            msg=f"wrapper failed:\nstdout={stdout}\nstderr={stderr}",
+        )
+        stdout_lines = stdout.splitlines()
+        cwd_lines = [line for line in stdout_lines if line.startswith("CWD=")]
+        arg_lines = [line.removeprefix("ARG=") for line in stdout_lines if line.startswith("ARG=")]
+        self.assertEqual(
+            cwd_lines[-1].removeprefix("CWD=").replace("\\", "/"),
+            outside_dir_path.replace("\\", "/"),
+            msg=f"expected wrapper to preserve caller cwd, got {stdout_lines}",
+        )
+        self.assertEqual(
+            arg_lines[-2:],
+            ["--config", "local_config.yaml"],
+            msg=f"expected wrapper to preserve relative config argument, got {stdout_lines}",
+        )
+        self.assertEqual(
+            Path(train_qlora.resolve_output_dir(config["training"]["output_dir"])),
+            REPO_ROOT / "outputs" / "from-wrapper",
+        )
+
+    def test_parse_args_rejects_non_positive_values(self) -> None:
+        cases = [
+            ("--max_train_samples", "0"),
+            ("--max_train_samples", "-1"),
+            ("--max_steps", "0"),
+            ("--max_steps", "-3"),
+        ]
+        for flag, value in cases:
+            with self.subTest(flag=flag, value=value):
+                with mock.patch.object(sys, "argv", ["train_qlora.py", flag, value]):
+                    with self.assertRaises(SystemExit):
+                        train_qlora.parse_args()
+
+
+if __name__ == "__main__":
+    unittest.main()
