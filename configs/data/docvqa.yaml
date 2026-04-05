@@ -1,0 +1,3 @@
+dataset:
+  name: pixparse/docvqa-single-page-questions
+  cache_dir: null  # override with a custom Hugging Face cache directory if needed
