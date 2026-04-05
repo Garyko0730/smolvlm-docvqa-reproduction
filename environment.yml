@@ -1,0 +1,36 @@
+﻿name: smolvlm-docvqa
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.10
+  - pip
+  - jupyterlab
+  - ipykernel
+  - pytorch
+  - torchvision
+  - torchaudio
+  - pytorch-cuda=12.1
+  - pillow
+  - pandas
+  - numpy
+  - scipy
+  - matplotlib
+  - seaborn
+  - scikit-learn
+  - tqdm
+  - pyyaml
+  - pip:
+      - transformers
+      - datasets
+      - accelerate
+      - peft
+      - trl
+      - evaluate
+      - bitsandbytes
+      - sentencepiece
+      - einops
+      - opencv-python
+      - jupyter
