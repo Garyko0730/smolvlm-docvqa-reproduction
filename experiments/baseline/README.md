@@ -16,4 +16,4 @@ From repository root:
 python src/inference/run_baseline.py
 ```
 
-Expected result: model + processor + `validation[:8]` split load, one sample is generated, and `generated_text=...` is printed.
+Expected result: model + processor + `validation[:8]` split load without crashing.
