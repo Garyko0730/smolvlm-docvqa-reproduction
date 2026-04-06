@@ -47,4 +47,6 @@ Build a clean, reproducible workflow for:
 5. Evaluate predictions and export figures/tables.
 6. Write the final paper in `paper/cvpr_template/`.
 
-For the current baseline checkpoint and reproduction commands, see `experiments/baseline/README.md`.
+For experiment details and reproduction commands:
+- Baseline checkpoint: `experiments/baseline/README.md`
+- QLoRA short-run plan: `experiments/qlora/README.md`

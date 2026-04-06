@@ -158,6 +158,16 @@ class Task4ScaffoldTests(unittest.TestCase):
         self.assertEqual(short_run["training"]["output_dir"], "outputs/checkpoints/qlora_short_run")
         self.assertNotEqual(short_run["training"]["output_dir"], smoke["training"]["output_dir"])
 
+    def test_short_run_config_command_is_repo_relative(self) -> None:
+        config_path = Path("configs/train/qlora_short_run.yaml")
+
+        self.assertEqual(config_path.parts[:2], ("configs", "train"))
+        self.assertEqual(config_path.suffix, ".yaml")
+        qlora_readme = (REPO_ROOT / "experiments" / "qlora" / "README.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("--config configs/train/qlora_short_run.yaml", qlora_readme)
+
     def test_load_dataset_error_raises_by_default(self) -> None:
         def _raise_error(*args, **kwargs):
             raise RuntimeError("bad auth token")
