@@ -1,8 +1,11 @@
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
+from unittest import mock
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -10,9 +13,43 @@ README_PATH = REPO_ROOT / "README.md"
 
 
 class Task6RepositoryPresentationTests(unittest.TestCase):
+    def _runtime_is_posix(self) -> bool:
+        return os.name == "posix"
+
+    def _translate_git_path(self, git_path: str) -> str:
+        if not self._runtime_is_posix():
+            return git_path
+
+        match = re.match(r"^(?P<drive>[A-Za-z]):[\\/](?P<rest>.*)$", git_path)
+        if match is None:
+            return git_path
+
+        drive = match.group("drive").lower()
+        rest = match.group("rest").replace("\\", "/")
+        return f"/mnt/{drive}/{rest}"
+
+    def _git_base_command(self, repo_root: Path = REPO_ROOT) -> list[str]:
+        command = ["git"]
+        git_metadata = repo_root / ".git"
+
+        if git_metadata.is_dir():
+            git_dir = str(git_metadata)
+        elif git_metadata.is_file():
+            gitdir_line = git_metadata.read_text(encoding="utf-8").strip()
+            prefix = "gitdir:"
+            if not gitdir_line.startswith(prefix):
+                raise AssertionError(f"Unexpected .git file format: {gitdir_line}")
+            raw_git_dir = gitdir_line[len(prefix) :].strip()
+            git_dir = self._translate_git_path(raw_git_dir)
+        else:
+            raise AssertionError(f"Missing git metadata at {git_metadata}")
+
+        command.extend(["--git-dir", git_dir, "--work-tree", str(repo_root)])
+        return command
+
     def _check_ignore(self, repo_relative_path: str) -> bool:
         result = subprocess.run(
-            ["git", "check-ignore", "--quiet", "--no-index", repo_relative_path],
+            [*self._git_base_command(), "check-ignore", "--quiet", "--no-index", repo_relative_path],
             cwd=REPO_ROOT,
             check=False,
         )
@@ -110,6 +147,28 @@ class Task6RepositoryPresentationTests(unittest.TestCase):
 
         for token in disallowed_detail_tokens:
             self.assertNotIn(token, readme)
+
+    def test_git_base_command_translates_windows_worktree_metadata_for_posix_runtime(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root = Path(temp_dir)
+            (repo_root / ".git").write_text(
+                "gitdir: F:/repo/.git/worktrees/github-readme-refresh\n",
+                encoding="utf-8",
+            )
+
+            with mock.patch.object(self, "_runtime_is_posix", return_value=True):
+                command = self._git_base_command(repo_root)
+
+        self.assertEqual(
+            [
+                "git",
+                "--git-dir",
+                "/mnt/f/repo/.git/worktrees/github-readme-refresh",
+                "--work-tree",
+                str(repo_root),
+            ],
+            command,
+        )
 
     def test_gitignore_covers_public_repo_risk_paths(self) -> None:
         ignored_paths = [
