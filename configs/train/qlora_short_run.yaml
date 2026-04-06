@@ -1,0 +1,36 @@
+model:
+  id: HuggingFaceTB/SmolVLM-500M-Instruct
+  attn_implementation: eager
+  torch_dtype: float16
+
+dataset:
+  name: pixparse/docvqa-single-page-questions
+  split: train[:32]
+  image_longest_edge: 1536
+  prompt_template: 'Answer the question with the shortest exact text span copied from the document. Reply with answer only. Question: {question}'
+
+lora:
+  r: 8
+  lora_alpha: 16
+  lora_dropout: 0.05
+  bias: none
+  task_type: CAUSAL_LM
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+training:
+  output_dir: outputs/checkpoints/qlora_short_run
+  per_device_train_batch_size: 1
+  gradient_accumulation_steps: 1
+  num_train_epochs: 1
+  learning_rate: 0.0002
+  logging_steps: 10
+  save_steps: 50
+  max_steps: 100
+  max_train_samples: 32

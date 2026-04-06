@@ -36,6 +36,7 @@ Build a clean, reproducible workflow for:
 - The `validation[:128]` checkpoint reaches `0.6484` (`83/128`), so the `[:256]` result is the current paper baseline.
 - QLoRA smoke training now runs through the real `SmolVLM-500M-Instruct` path in WSL2 (`processor + SmolVLM + LoRA + Trainer`, `max_steps=1`, `max_train_samples=4`) without crashing.
 - The next formal experiment step is a longer real training run and evaluation in the same environment.
+- The next formal training target is a dedicated `100-step` short run defined in `configs/train/qlora_short_run.yaml`.
 
 ## Main Workflow
 

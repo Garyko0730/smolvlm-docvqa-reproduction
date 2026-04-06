@@ -145,6 +145,19 @@ class Task4ScaffoldTests(unittest.TestCase):
             ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
         )
 
+    def test_short_run_config_is_distinct_from_smoke_config(self) -> None:
+        smoke = train_qlora.load_config(str(REPO_ROOT / "configs" / "train" / "qlora.yaml"))
+        short_run = train_qlora.load_config(
+            str(REPO_ROOT / "configs" / "train" / "qlora_short_run.yaml")
+        )
+
+        self.assertEqual(short_run["model"]["id"], smoke["model"]["id"])
+        self.assertEqual(short_run["dataset"]["name"], smoke["dataset"]["name"])
+        self.assertEqual(short_run["training"]["max_steps"], 100)
+        self.assertEqual(short_run["training"]["per_device_train_batch_size"], 1)
+        self.assertEqual(short_run["training"]["output_dir"], "outputs/checkpoints/qlora_short_run")
+        self.assertNotEqual(short_run["training"]["output_dir"], smoke["training"]["output_dir"])
+
     def test_load_dataset_error_raises_by_default(self) -> None:
         def _raise_error(*args, **kwargs):
             raise RuntimeError("bad auth token")
