@@ -34,7 +34,8 @@ Build a clean, reproducible workflow for:
 - Baseline inference is runnable end to end with `SmolVLM-500M-Instruct`.
 - Tuned zero-shot baseline reaches `0.6523` exact-match accuracy on `DocVQA validation[:256]` (`167/256`).
 - The `validation[:128]` checkpoint reaches `0.6484` (`83/128`), so the `[:256]` result is the current paper baseline.
-- QLoRA training code is scaffolded, but the next formal experiment step is still to validate the full training stack in the clean WSL2 + Conda environment.
+- QLoRA smoke training now runs through the real `SmolVLM-500M-Instruct` path in WSL2 (`processor + SmolVLM + LoRA + Trainer`, `max_steps=1`, `max_train_samples=4`) without crashing.
+- The next formal experiment step is a longer real training run and evaluation in the same environment.
 
 ## Main Workflow
 

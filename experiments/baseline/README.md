@@ -43,4 +43,4 @@ wsl -d Ubuntu-24.04 -- bash -lc "source /root/miniconda3/etc/profile.d/conda.sh 
 
 ## Next Step
 
-The next formal experiment is not to keep stretching zero-shot evaluation forever, but to validate that the QLoRA training stack can start cleanly in the same `smolvlm-docvqa-exp` environment and then compare against this `0.6523` baseline.
+QLoRA smoke validation has now run through the real `SmolVLM-500M-Instruct` training path (`processor + model + LoRA + Trainer`) in `smolvlm-docvqa-exp` without crashing. The next formal experiment is a longer real training run and evaluation against this `0.6523` baseline.
