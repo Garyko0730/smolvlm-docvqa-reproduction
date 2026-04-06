@@ -337,6 +337,55 @@ class Task4ScaffoldTests(unittest.TestCase):
                     with self.assertRaises(SystemExit):
                         train_qlora.parse_args()
 
+    def test_get_device_prefers_cuda_fp16(self) -> None:
+        with mock.patch("torch.cuda.is_available", return_value=True):
+            device, dtype = train_qlora.get_device_and_dtype("float16")
+
+        self.assertEqual(device, "cuda")
+        self.assertEqual(dtype, torch.float16)
+
+    def test_collate_batch_pads_labels_to_minus_100(self) -> None:
+        examples = [
+            {
+                "input_ids": torch.tensor([101, 102], dtype=torch.long),
+                "attention_mask": torch.tensor([1, 1], dtype=torch.long),
+                "labels": torch.tensor([101, 102], dtype=torch.long),
+                "pixel_values": torch.ones((3, 2, 2), dtype=torch.float32),
+            },
+            {
+                "input_ids": torch.tensor([201], dtype=torch.long),
+                "attention_mask": torch.tensor([1], dtype=torch.long),
+                "labels": torch.tensor([201], dtype=torch.long),
+                "pixel_values": torch.zeros((3, 2, 2), dtype=torch.float32),
+            },
+        ]
+
+        batch = train_qlora.collate_batch(examples)
+
+        self.assertTrue(torch.equal(batch["input_ids"], torch.tensor([[101, 102], [201, 0]], dtype=torch.long)))
+        self.assertTrue(torch.equal(batch["attention_mask"], torch.tensor([[1, 1], [1, 0]], dtype=torch.long)))
+        self.assertTrue(
+            torch.equal(batch["labels"], torch.tensor([[101, 102], [201, -100]], dtype=torch.long))
+        )
+        self.assertEqual(batch["pixel_values"].shape, (2, 3, 2, 2))
+
+    def test_build_model_kwargs_uses_public_attn_implementation_key(self) -> None:
+        kwargs = train_qlora.build_model_kwargs(torch.float16, "eager")
+
+        self.assertEqual(kwargs["torch_dtype"], torch.float16)
+        self.assertEqual(kwargs["attn_implementation"], "eager")
+        self.assertNotIn("_attn_implementation", kwargs)
+
+    def test_get_training_precision_kwargs_aligns_with_dtype(self) -> None:
+        fp16_kwargs = train_qlora.get_training_precision_kwargs("cuda", torch.float16)
+        self.assertEqual(fp16_kwargs, {"fp16": True, "bf16": False})
+
+        bf16_kwargs = train_qlora.get_training_precision_kwargs("cuda", torch.bfloat16)
+        self.assertEqual(bf16_kwargs, {"fp16": False, "bf16": True})
+
+        cpu_kwargs = train_qlora.get_training_precision_kwargs("cpu", torch.float32)
+        self.assertEqual(cpu_kwargs, {"fp16": False, "bf16": False})
+
 
 if __name__ == "__main__":
     unittest.main()

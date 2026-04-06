@@ -14,6 +14,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from src.data.docvqa_dataset import load_formatted_docvqa_dataset
+from src.training.smolvlm_qlora import prepare_training_example
 
 
 def positive_int(value: str) -> int:
@@ -88,25 +89,59 @@ def build_lora_config(raw_config: dict[str, Any]) -> Any:
     return lora_config
 
 
-def build_training_text(example: dict[str, Any]) -> str:
-    first_answer = example["answers"][0] if example["answers"] else ""
-    return f"Question: {example['question']}\nAnswer: {first_answer}"
+def get_device_and_dtype(dtype_name: str) -> tuple[str, torch.dtype]:
+    dtype_lookup = {
+        "float16": torch.float16,
+        "fp16": torch.float16,
+        "bfloat16": torch.bfloat16,
+        "bf16": torch.bfloat16,
+        "float32": torch.float32,
+        "fp32": torch.float32,
+    }
+    normalized_dtype = dtype_name.strip().lower()
+    if normalized_dtype not in dtype_lookup:
+        supported = ", ".join(sorted(dtype_lookup))
+        raise ValueError(f"Unsupported torch dtype '{dtype_name}'. Supported values: {supported}.")
+
+    requested_dtype = dtype_lookup[normalized_dtype]
+    if torch.cuda.is_available():
+        return "cuda", requested_dtype
+    if requested_dtype in (torch.float16, torch.bfloat16):
+        return "cpu", torch.float32
+    return "cpu", requested_dtype
 
 
-def encode_text(example: dict[str, Any], max_length: int) -> dict[str, Any]:
-    token_ids = list(build_training_text(example).encode("utf-8", errors="ignore"))
-    token_ids = token_ids[: max(1, max_length)]
-    return {"input_ids": token_ids, "labels": token_ids.copy()}
+def build_model_kwargs(torch_dtype: torch.dtype, attn_implementation: str | None) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {"torch_dtype": torch_dtype}
+    if attn_implementation:
+        kwargs["attn_implementation"] = attn_implementation
+    return kwargs
+
+
+def get_training_precision_kwargs(device: str, torch_dtype: torch.dtype) -> dict[str, bool]:
+    is_cuda = device == "cuda"
+    return {
+        "fp16": is_cuda and torch_dtype == torch.float16,
+        "bf16": is_cuda and torch_dtype == torch.bfloat16,
+    }
 
 
 def collate_batch(examples: list[dict[str, Any]]) -> dict[str, torch.Tensor]:
-    input_tensors = [torch.tensor(item["input_ids"], dtype=torch.long) for item in examples]
-    label_tensors = [torch.tensor(item["labels"], dtype=torch.long) for item in examples]
+    input_tensors = [torch.as_tensor(item["input_ids"], dtype=torch.long) for item in examples]
+    attention_tensors = [torch.as_tensor(item["attention_mask"], dtype=torch.long) for item in examples]
+    label_tensors = [torch.as_tensor(item["labels"], dtype=torch.long) for item in examples]
+    pixel_tensors = [torch.as_tensor(item["pixel_values"]) for item in examples]
 
     input_ids = pad_sequence(input_tensors, batch_first=True, padding_value=0)
+    attention_mask = pad_sequence(attention_tensors, batch_first=True, padding_value=0)
     labels = pad_sequence(label_tensors, batch_first=True, padding_value=-100)
-    attention_mask = input_ids.ne(0).long()
-    return {"input_ids": input_ids, "attention_mask": attention_mask, "labels": labels}
+    pixel_values = torch.stack(pixel_tensors, dim=0)
+    return {
+        "input_ids": input_ids,
+        "attention_mask": attention_mask,
+        "labels": labels,
+        "pixel_values": pixel_values,
+    }
 
 
 def main() -> None:
@@ -117,7 +152,7 @@ def main() -> None:
 
     try:
         from peft import get_peft_model
-        from transformers import GPT2Config, GPT2LMHeadModel, Trainer, TrainingArguments
+        from transformers import AutoModelForVision2Seq, AutoProcessor, Trainer, TrainingArguments
     except ImportError as exc:  # pragma: no cover - environment dependent.
         raise ImportError(
             "Missing training dependencies. Install 'transformers' and 'peft' to run this script."
@@ -131,7 +166,7 @@ def main() -> None:
         args.max_train_samples if args.max_train_samples is not None else train_cfg.get("max_train_samples")
     )
     max_steps = args.max_steps if args.max_steps is not None else train_cfg["max_steps"]
-    max_length = train_cfg.get("max_length", 128)
+    device, torch_dtype = get_device_and_dtype(str(model_cfg.get("torch_dtype", "float16")))
 
     raw_dataset = load_formatted_docvqa_dataset(
         dataset_name=dataset_cfg["name"],
@@ -139,23 +174,26 @@ def main() -> None:
         max_train_samples=max_train_samples,
         allow_synthetic_fallback=bool(dataset_cfg.get("allow_synthetic_fallback", False)),
     )
+
+    processor = AutoProcessor.from_pretrained(
+        model_cfg["id"],
+        size={"longest_edge": dataset_cfg["image_longest_edge"]},
+    )
+
     tokenized_dataset = raw_dataset.map(
-        lambda row: encode_text(row, max_length=max_length),
+        lambda row: prepare_training_example(
+            row,
+            processor=processor,
+            prompt_template=dataset_cfg["prompt_template"],
+        ),
         remove_columns=raw_dataset.column_names,
     )
 
-    gpt2_config = GPT2Config(
-        vocab_size=model_cfg["vocab_size"],
-        n_positions=max_length,
-        n_ctx=max_length,
-        n_embd=model_cfg["hidden_size"],
-        n_layer=model_cfg["num_hidden_layers"],
-        n_head=model_cfg["num_attention_heads"],
-        bos_token_id=0,
-        eos_token_id=0,
-    )
-    base_model = GPT2LMHeadModel(gpt2_config)
+    model_kwargs = build_model_kwargs(torch_dtype, model_cfg.get("attn_implementation"))
+    base_model = AutoModelForVision2Seq.from_pretrained(model_cfg["id"], **model_kwargs)
     model = get_peft_model(base_model, lora_config)
+    if device == "cuda":
+        model = model.to(device)
 
     training_args = TrainingArguments(
         output_dir=resolve_output_dir(train_cfg["output_dir"]),
@@ -168,7 +206,7 @@ def main() -> None:
         learning_rate=train_cfg["learning_rate"],
         report_to=[],
         remove_unused_columns=False,
-        fp16=False,
+        **get_training_precision_kwargs(device, torch_dtype),
     )
 
     trainer = Trainer(
@@ -178,9 +216,9 @@ def main() -> None:
         data_collator=collate_batch,
     )
 
-    print("Starting QLoRA scaffold smoke training...")
+    print("Starting SmolVLM QLoRA smoke training...")
     trainer.train()
-    print("QLoRA scaffold run finished.")
+    print("SmolVLM QLoRA smoke run finished.")
 
 
 if __name__ == "__main__":
