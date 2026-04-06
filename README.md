@@ -49,7 +49,9 @@ conda activate smolvlm-docvqa-exp
 2. 运行基线推理
 
 ```bash
-python scripts/baseline/run_docvqa_baseline.py --help
+bash scripts/eval/run_baseline.sh --help
+# or
+python src/inference/run_baseline.py --help
 ```
 
 3. 运行 QLoRA 短程训练
@@ -97,6 +99,9 @@ This repository is a coursework-focused reproduction project for `SmolVLM-500M-I
 
 ```bash
 conda activate smolvlm-docvqa-exp
+bash scripts/eval/run_baseline.sh --help
+# or
+python src/inference/run_baseline.py --help
 bash scripts/train/run_qlora.sh --config configs/train/qlora_short_run.yaml
 ```
 

@@ -148,6 +148,17 @@ class Task6RepositoryPresentationTests(unittest.TestCase):
         for token in disallowed_detail_tokens:
             self.assertNotIn(token, readme)
 
+    def test_readme_quick_start_baseline_entrypoints_exist(self) -> None:
+        readme = README_PATH.read_text(encoding="utf-8")
+        advertised_entrypoints = [
+            "scripts/eval/run_baseline.sh",
+            "src/inference/run_baseline.py",
+        ]
+
+        for entrypoint in advertised_entrypoints:
+            self.assertIn(entrypoint, readme)
+            self.assertTrue((REPO_ROOT / entrypoint).exists(), msg=f"Missing entrypoint: {entrypoint}")
+
     def test_git_base_command_translates_windows_worktree_metadata_for_posix_runtime(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             repo_root = Path(temp_dir)
