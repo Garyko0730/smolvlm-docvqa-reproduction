@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
-from src.inference.run_baseline import generate_predictions, get_device
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 
 def _load_dependencies() -> tuple[Any, Any, Any, Any]:
@@ -16,6 +17,17 @@ def _load_dependencies() -> tuple[Any, Any, Any, Any]:
     from transformers import AutoModelForVision2Seq, AutoProcessor
 
     return AutoModelForVision2Seq, AutoProcessor, PeftModel, load_dataset
+
+
+def _load_baseline_runtime() -> tuple[Any, Any]:
+    from src.inference.run_baseline import generate_predictions, get_device as baseline_get_device
+
+    return generate_predictions, baseline_get_device
+
+
+def get_device() -> tuple[Any, Any]:
+    _, baseline_get_device = _load_baseline_runtime()
+    return baseline_get_device()
 
 
 def parse_args() -> argparse.Namespace:
@@ -60,6 +72,7 @@ def main() -> None:
     args = parse_args()
     checkpoint_path = resolve_path(args.checkpoint)
     output_path = resolve_path(args.output)
+    generate_predictions, _ = _load_baseline_runtime()
     _, _, _, load_dataset = _load_dependencies()
     device, _ = get_device()
 

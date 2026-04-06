@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import mock
 
 import torch
@@ -10,6 +15,134 @@ from src.inference import run_qlora_checkpoint
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+FAKE_TORCH = """
+from contextlib import contextmanager
+
+float16 = "float16"
+float32 = "float32"
+
+
+class cuda:
+    @staticmethod
+    def is_available():
+        return False
+
+
+@contextmanager
+def inference_mode():
+    yield
+"""
+
+
+FAKE_DATASETS = """
+class _Image:
+    mode = "L"
+
+    def convert(self, mode):
+        converted = _Image()
+        converted.mode = mode
+        return converted
+
+
+def load_dataset(name, split):
+    return [
+        {
+            "question_id": 7,
+            "question": "what is the page no or page mentioned ?",
+            "answers": ["2", "page 2"],
+            "image": _Image(),
+        }
+    ]
+"""
+
+
+FAKE_TRANSFORMERS = """
+class FakeTensor:
+    def __init__(self, data):
+        self.data = data
+
+    @property
+    def shape(self):
+        if self.data and isinstance(self.data[0], list):
+            return (len(self.data), len(self.data[0]))
+        return (len(self.data),)
+
+    def to(self, device):
+        return self
+
+    def __getitem__(self, key):
+        if isinstance(key, tuple):
+            rows, cols = key
+            if isinstance(rows, slice):
+                selected_rows = self.data[rows]
+            else:
+                selected_rows = [self.data[rows]]
+            trimmed = []
+            for row in selected_rows:
+                trimmed.append(row[cols])
+            return FakeTensor(trimmed)
+        return self.data[key]
+
+
+class _Processor:
+    def __init__(self, size=None):
+        self.size = size
+
+    @classmethod
+    def from_pretrained(cls, *args, **kwargs):
+        return cls(size=kwargs.get("size"))
+
+    def apply_chat_template(self, messages, add_generation_prompt=True):
+        return messages[0]["content"][1]["text"]
+
+    def __call__(self, text, images, return_tensors="pt"):
+        expected_prompt = "Answer the question with the shortest exact text span copied from the document."
+        if expected_prompt not in text:
+            raise ValueError("baseline prompt must request the shortest exact document span")
+        if self.size != {"longest_edge": 1536}:
+            raise ValueError(f"unexpected processor size: {self.size!r}")
+        image = images[0]
+        if getattr(image, "mode", None) != "RGB":
+            raise ValueError("image must be converted to RGB before processing")
+        return {"input_ids": FakeTensor([[10, 11, 12]]), "pixel_values": FakeTensor([[1]])}
+
+    def batch_decode(self, generated_ids, skip_special_tokens=True):
+        if generated_ids.data == [[20, 21]]:
+            return ["page 2"]
+        return ["PROMPT page 2"]
+
+
+class AutoProcessor:
+    from_pretrained = _Processor.from_pretrained
+
+
+class _Model:
+    @classmethod
+    def from_pretrained(cls, *args, **kwargs):
+        return cls()
+
+    def to(self, device):
+        return self
+
+    def eval(self):
+        return self
+
+    def generate(self, **kwargs):
+        return FakeTensor([[10, 11, 12, 20, 21]])
+
+
+class AutoModelForVision2Seq:
+    from_pretrained = _Model.from_pretrained
+"""
+
+
+FAKE_PEFT = """
+class PeftModel:
+    @staticmethod
+    def from_pretrained(base_model, checkpoint_path):
+        return base_model
+"""
 
 
 class Task7QLoRAEvalWorkflowTests(unittest.TestCase):
@@ -59,7 +192,98 @@ class Task7QLoRAEvalWorkflowTests(unittest.TestCase):
     def test_checkpoint_eval_wrapper_points_to_entrypoint(self) -> None:
         wrapper_path = REPO_ROOT / "scripts" / "eval" / "run_qlora_checkpoint.sh"
         wrapper_text = wrapper_path.read_text(encoding="utf-8")
-        self.assertIn("src/inference/run_qlora_checkpoint.py", wrapper_text)
+        self.assertIn("python -m src.inference.run_qlora_checkpoint", wrapper_text)
+
+    def test_module_import_does_not_require_optional_runtime_dependencies(self) -> None:
+        script = (
+            "import builtins\n"
+            "import pathlib\n"
+            "import sys\n"
+            "repo_root = pathlib.Path(r'" + str(REPO_ROOT).replace("\\", "\\\\") + "')\n"
+            "sys.path.insert(0, str(repo_root))\n"
+            "blocked = {'datasets', 'transformers', 'peft'}\n"
+            "real_import = builtins.__import__\n"
+            "def guarding_import(name, *args, **kwargs):\n"
+            "    root = name.split('.', 1)[0]\n"
+            "    if root in blocked:\n"
+            "        raise RuntimeError(f'blocked import: {root}')\n"
+            "    return real_import(name, *args, **kwargs)\n"
+            "builtins.__import__ = guarding_import\n"
+            "import src.inference.run_qlora_checkpoint\n"
+            "print('import-ok')\n"
+        )
+        completed = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=Path.home(),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(
+            completed.returncode,
+            0,
+            msg=f"module import should not load optional deps:\nstdout={completed.stdout}\nstderr={completed.stderr}",
+        )
+        self.assertIn("import-ok", completed.stdout)
+
+    def test_cli_smoke_runs_from_outside_repo_with_fake_modules(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            fake_modules = temp_path / "fake_modules"
+            fake_modules.mkdir()
+            (fake_modules / "torch.py").write_text(FAKE_TORCH, encoding="utf-8")
+            (fake_modules / "datasets.py").write_text(FAKE_DATASETS, encoding="utf-8")
+            (fake_modules / "transformers.py").write_text(FAKE_TRANSFORMERS, encoding="utf-8")
+            (fake_modules / "peft.py").write_text(FAKE_PEFT, encoding="utf-8")
+
+            output_path = temp_path / "qlora_predictions.json"
+            checkpoint_dir = temp_path / "checkpoint-50"
+            checkpoint_dir.mkdir()
+
+            env = os.environ.copy()
+            env["PYTHONPATH"] = os.pathsep.join([str(fake_modules), str(REPO_ROOT)])
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "src" / "inference" / "run_qlora_checkpoint.py"),
+                    "--checkpoint",
+                    str(checkpoint_dir),
+                    "--split",
+                    "validation[:1]",
+                    "--output",
+                    str(output_path),
+                ],
+                cwd=Path.home(),
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+
+            self.assertEqual(
+                completed.returncode,
+                0,
+                msg=f"qlora checkpoint eval failed:\nstdout={completed.stdout}\nstderr={completed.stderr}",
+            )
+            self.assertTrue(
+                output_path.exists(),
+                msg=f"missing predictions file:\nstdout={completed.stdout}\nstderr={completed.stderr}",
+            )
+
+            predictions = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                predictions,
+                [
+                    {
+                        "question_id": "7",
+                        "prediction": "page 2",
+                        "answers": ["2", "page 2"],
+                    }
+                ],
+            )
 
 
 if __name__ == "__main__":
