@@ -11,6 +11,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest import mock
 
+import torch
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -48,6 +50,101 @@ def _build_fake_datasets_module(load_dataset_impl):
 
 
 class Task4ScaffoldTests(unittest.TestCase):
+    class _FakeImage:
+        def __init__(self, mode: str = "L") -> None:
+            self.mode = mode
+
+        def convert(self, mode: str) -> "Task4ScaffoldTests._FakeImage":
+            return Task4ScaffoldTests._FakeImage(mode=mode)
+
+    class _FakeProcessor:
+        def __init__(self) -> None:
+            self.last_messages = None
+            self.last_add_generation_prompt = None
+            self.last_call = None
+
+        def apply_chat_template(self, messages, add_generation_prompt=False):
+            self.last_messages = messages
+            self.last_add_generation_prompt = add_generation_prompt
+            return "serialized-prompt"
+
+        def __call__(self, text, images, return_tensors, padding):
+            self.last_call = {
+                "text": text,
+                "images": images,
+                "return_tensors": return_tensors,
+                "padding": padding,
+            }
+            return {
+                "input_ids": torch.tensor([[101, 102, 103]], dtype=torch.long),
+                "attention_mask": torch.tensor([[1, 1, 1]], dtype=torch.long),
+            }
+
+    def test_build_training_messages_uses_first_answer(self) -> None:
+        from src.training.smolvlm_qlora import build_training_messages
+
+        example = {
+            "question": "What is the invoice number?",
+            "answers": ["INV-001", "INV-002"],
+        }
+
+        messages = build_training_messages(example, "Question: {question}")
+
+        self.assertEqual(messages[0]["role"], "user")
+        self.assertEqual(messages[1]["role"], "assistant")
+        self.assertEqual(messages[1]["content"][0]["text"], "INV-001")
+
+    def test_prepare_training_example_returns_labels(self) -> None:
+        from src.training.smolvlm_qlora import prepare_training_example
+
+        processor = self._FakeProcessor()
+        example = {
+            "question": "What is the total?",
+            "answers": ["$120.00", "$130.00"],
+            "image": self._FakeImage(mode="L"),
+        }
+
+        prepared = prepare_training_example(
+            example,
+            processor,
+            "Answer only. Question: {question}",
+        )
+
+        self.assertEqual(prepared["input_ids"].dim(), 1)
+        self.assertEqual(prepared["attention_mask"].dim(), 1)
+        self.assertEqual(prepared["labels"].dim(), 1)
+        self.assertTrue(torch.equal(prepared["labels"], prepared["input_ids"]))
+        self.assertIsNot(prepared["labels"], prepared["input_ids"])
+        self.assertEqual(processor.last_add_generation_prompt, False)
+        self.assertEqual(processor.last_call["return_tensors"], "pt")
+        self.assertEqual(processor.last_call["padding"], False)
+        self.assertEqual(processor.last_call["images"][0].mode, "RGB")
+
+    def test_prepare_image_safely_passthroughs_none_and_non_convertible(self) -> None:
+        from src.training.smolvlm_qlora import prepare_image
+
+        class _NoConvertImage:
+            mode = "L"
+
+        self.assertIsNone(prepare_image(None))
+        sentinel = _NoConvertImage()
+        self.assertIs(prepare_image(sentinel), sentinel)
+
+    def test_train_config_includes_real_smolvlm_model_id(self) -> None:
+        config = train_qlora.load_config(str(REPO_ROOT / "configs" / "train" / "qlora.yaml"))
+
+        self.assertEqual(config["model"]["id"], "HuggingFaceTB/SmolVLM-500M-Instruct")
+        self.assertEqual(config["model"]["attn_implementation"], "eager")
+        self.assertEqual(config["dataset"]["image_longest_edge"], 1536)
+        self.assertEqual(
+            config["dataset"]["prompt_template"],
+            "Answer the question with the shortest exact text span copied from the document. Reply with answer only. Question: {question}",
+        )
+        self.assertEqual(
+            config["lora"]["target_modules"],
+            ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+        )
+
     def test_load_dataset_error_raises_by_default(self) -> None:
         def _raise_error(*args, **kwargs):
             raise RuntimeError("bad auth token")

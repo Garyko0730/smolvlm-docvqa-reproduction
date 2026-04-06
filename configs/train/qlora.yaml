@@ -1,12 +1,13 @@
 model:
-  vocab_size: 256
-  hidden_size: 128
-  num_hidden_layers: 2
-  num_attention_heads: 2
+  id: HuggingFaceTB/SmolVLM-500M-Instruct
+  attn_implementation: eager
+  torch_dtype: float16
 
 dataset:
   name: pixparse/docvqa-single-page-questions
   split: train[:32]
+  image_longest_edge: 1536
+  prompt_template: 'Answer the question with the shortest exact text span copied from the document. Reply with answer only. Question: {question}'
 
 lora:
   r: 8
@@ -15,17 +16,21 @@ lora:
   bias: none
   task_type: CAUSAL_LM
   target_modules:
-    - c_attn
-    - c_proj
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
 
 training:
-  output_dir: outputs/checkpoints/qlora_scaffold
-  per_device_train_batch_size: 2
+  output_dir: outputs/checkpoints/qlora_smolvlm_smoke
+  per_device_train_batch_size: 1
   gradient_accumulation_steps: 1
   num_train_epochs: 1
   learning_rate: 0.0002
   logging_steps: 1
   save_steps: 1000
   max_steps: 1
-  max_length: 128
-  max_train_samples: 8
+  max_train_samples: 4
