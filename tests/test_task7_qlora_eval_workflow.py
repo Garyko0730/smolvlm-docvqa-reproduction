@@ -189,11 +189,6 @@ class Task7QLoRAEvalWorkflowTests(unittest.TestCase):
         self.assertIs(model, adapted_model)
         self.assertIsNotNone(processor)
 
-    def test_checkpoint_eval_wrapper_points_to_entrypoint(self) -> None:
-        wrapper_path = REPO_ROOT / "scripts" / "eval" / "run_qlora_checkpoint.sh"
-        wrapper_text = wrapper_path.read_text(encoding="utf-8")
-        self.assertIn("python -m src.inference.run_qlora_checkpoint", wrapper_text)
-
     def test_module_import_does_not_require_optional_runtime_dependencies(self) -> None:
         script = (
             "import builtins\n"
@@ -242,7 +237,7 @@ class Task7QLoRAEvalWorkflowTests(unittest.TestCase):
             checkpoint_dir.mkdir()
 
             env = os.environ.copy()
-            env["PYTHONPATH"] = os.pathsep.join([str(fake_modules), str(REPO_ROOT)])
+            env["PYTHONPATH"] = str(fake_modules)
 
             completed = subprocess.run(
                 [
@@ -255,7 +250,7 @@ class Task7QLoRAEvalWorkflowTests(unittest.TestCase):
                     "--output",
                     str(output_path),
                 ],
-                cwd=Path.home(),
+                cwd=temp_path,
                 env=env,
                 capture_output=True,
                 text=True,
@@ -271,6 +266,67 @@ class Task7QLoRAEvalWorkflowTests(unittest.TestCase):
             self.assertTrue(
                 output_path.exists(),
                 msg=f"missing predictions file:\nstdout={completed.stdout}\nstderr={completed.stderr}",
+            )
+
+            predictions = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                predictions,
+                [
+                    {
+                        "question_id": "7",
+                        "prediction": "page 2",
+                        "answers": ["2", "page 2"],
+                    }
+                ],
+            )
+
+    def test_wrapper_smoke_runs_from_outside_repo(self) -> None:
+        if os.name == "nt":
+            self.skipTest("wrapper smoke requires bash")
+
+        with TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            fake_modules = temp_path / "fake_modules"
+            fake_modules.mkdir()
+            (fake_modules / "torch.py").write_text(FAKE_TORCH, encoding="utf-8")
+            (fake_modules / "datasets.py").write_text(FAKE_DATASETS, encoding="utf-8")
+            (fake_modules / "transformers.py").write_text(FAKE_TRANSFORMERS, encoding="utf-8")
+            (fake_modules / "peft.py").write_text(FAKE_PEFT, encoding="utf-8")
+
+            output_path = temp_path / "wrapper_predictions.json"
+            checkpoint_dir = temp_path / "checkpoint-50"
+            checkpoint_dir.mkdir()
+
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(fake_modules)
+
+            completed = subprocess.run(
+                [
+                    "bash",
+                    str(REPO_ROOT / "scripts" / "eval" / "run_qlora_checkpoint.sh"),
+                    "--checkpoint",
+                    str(checkpoint_dir),
+                    "--split",
+                    "validation[:1]",
+                    "--output",
+                    str(output_path),
+                ],
+                cwd=temp_path,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+
+            self.assertEqual(
+                completed.returncode,
+                0,
+                msg=f"wrapper checkpoint eval failed:\nstdout={completed.stdout}\nstderr={completed.stderr}",
+            )
+            self.assertTrue(
+                output_path.exists(),
+                msg=f"missing wrapper predictions file:\nstdout={completed.stdout}\nstderr={completed.stderr}",
             )
 
             predictions = json.loads(output_path.read_text(encoding="utf-8"))
