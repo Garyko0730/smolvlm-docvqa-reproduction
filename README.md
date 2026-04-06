@@ -27,6 +27,14 @@ Build a clean, reproducible workflow for:
 - Environment manager: `Miniconda`
 - Python: `3.10`
 - GPU target: `GTX 1080 Ti 11GB`
+- Verified experiment env: `smolvlm-docvqa-exp`
+
+## Current Status
+
+- Baseline inference is runnable end to end with `SmolVLM-500M-Instruct`.
+- Tuned zero-shot baseline reaches `0.6523` exact-match accuracy on `DocVQA validation[:256]` (`167/256`).
+- The `validation[:128]` checkpoint reaches `0.6484` (`83/128`), so the `[:256]` result is the current paper baseline.
+- QLoRA training code is scaffolded, but the next formal experiment step is still to validate the full training stack in the clean WSL2 + Conda environment.
 
 ## Main Workflow
 
@@ -36,3 +44,5 @@ Build a clean, reproducible workflow for:
 4. Run QLoRA fine-tuning.
 5. Evaluate predictions and export figures/tables.
 6. Write the final paper in `paper/cvpr_template/`.
+
+For the current baseline checkpoint and reproduction commands, see `experiments/baseline/README.md`.

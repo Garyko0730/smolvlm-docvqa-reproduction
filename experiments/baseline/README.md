@@ -1,19 +1,46 @@
-# Baseline Inference Scaffold
+# Baseline Checkpoint
 
-This folder tracks the baseline run setup for `SmolVLM-500M-Instruct` on DocVQA.
+This folder records the current zero-shot baseline status for `SmolVLM-500M-Instruct` on `DocVQA`.
 
-## What this task includes
+## Baseline Setup
 
-- `src/inference/run_baseline.py`: minimal baseline entrypoint
-- `scripts/eval/run_baseline.sh`: shell wrapper for the baseline script
-- `configs/model/smolvlm_500m.yaml`: baseline model and dataset defaults
+- Entrypoint: `src/inference/run_baseline.py`
+- Shell wrapper: `scripts/eval/run_baseline.sh`
+- Model config: `configs/model/smolvlm_500m.yaml`
+- Runtime: `WSL2` + `Miniconda` env `smolvlm-docvqa-exp`
+- Hardware target: single `GTX 1080 Ti 11GB`
 
-## Smoke test
+## Tuned Defaults
 
-From repository root:
+The current baseline uses the following settings because they improved early validation behavior over the original smoke setup:
+
+- image preprocessing: convert each document page to `RGB`
+- image longest edge: `1536`
+- prompt: `Answer the question with the shortest exact text span copied from the document. Reply with answer only.`
+- runtime: `AutoModelForVision2Seq` with CUDA `float16` and eager attention
+
+## Checkpoint Results
+
+- `validation[:8]`: `0.6250` exact match (`5/8`)
+- `validation[:128]`: `0.6484` exact match (`83/128`)
+- `validation[:256]`: `0.6523` exact match (`167/256`)
+
+The `validation[:256]` score is the current baseline figure to carry into the paper draft and to use as the reference point for upcoming QLoRA runs.
+
+## Reproduction Commands
+
+Run the baseline on `validation[:256]`:
 
 ```bash
-python src/inference/run_baseline.py
+wsl -d Ubuntu-24.04 -- bash -lc "source /root/miniconda3/etc/profile.d/conda.sh && conda activate smolvlm-docvqa-exp && cd /mnt/f/学习/master/自然语言处理/smolvlm-docvqa-reproduction/.worktrees/task-2-setup && python src/inference/run_baseline.py --split 'validation[:256]' --output outputs/predictions/baseline_val256.json"
 ```
 
-Expected result: model + processor + `validation[:8]` split load without crashing.
+Evaluate and export paper assets:
+
+```bash
+wsl -d Ubuntu-24.04 -- bash -lc "source /root/miniconda3/etc/profile.d/conda.sh && conda activate smolvlm-docvqa-exp && cd /mnt/f/学习/master/自然语言处理/smolvlm-docvqa-reproduction/.worktrees/task-2-setup && python src/evaluation/evaluate_docvqa.py --predictions outputs/predictions/baseline_val256.json --output outputs/metrics/baseline_val256_metrics.json && python scripts/export/export_tables.py --metrics outputs/metrics/baseline_val256_metrics.json --output-dir outputs/tables/baseline_val256 && python scripts/export/export_figures.py --metrics outputs/metrics/baseline_val256_metrics.json --output-dir outputs/figures/baseline_val256"
+```
+
+## Next Step
+
+The next formal experiment is not to keep stretching zero-shot evaluation forever, but to validate that the QLoRA training stack can start cleanly in the same `smolvlm-docvqa-exp` environment and then compare against this `0.6523` baseline.

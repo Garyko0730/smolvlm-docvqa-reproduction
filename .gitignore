@@ -20,7 +20,10 @@ data/raw/
 data/interim/
 data/processed/
 outputs/checkpoints/
+outputs/metrics/
 outputs/predictions/
+outputs/tables/
+outputs/figures/
 outputs/logs/
 
 # OS / editor
@@ -33,12 +36,14 @@ Thumbs.db
 *.aux
 *.bbl
 *.blg
+*.brf
 *.fdb_latexmk
 *.fls
 *.log
 *.out
 *.synctex.gz
 *.toc
+paper/cvpr_template/main.pdf
 
 # Local git worktrees
 .worktrees/

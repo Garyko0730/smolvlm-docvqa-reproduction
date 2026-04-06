@@ -38,7 +38,7 @@ Guangzhou, China\\
 \begin{document}
 \maketitle
 \begin{abstract}
-This draft paper studies whether SmolVLM-500M can serve as a lightweight DocVQA baseline under a single consumer GPU budget. The project compares zero-shot baseline inference and QLoRA adaptation on the DocVQA benchmark, reports exact-match accuracy, and exports paper-ready tables and figures from the same repository. Quantitative results and deeper analysis will be filled in after the full training and evaluation runs complete, but the current template already mirrors the final paper structure and artifact flow.
+This draft paper studies whether SmolVLM-500M can serve as a lightweight DocVQA baseline under a single consumer GPU budget. The project compares zero-shot baseline inference and QLoRA adaptation on the DocVQA benchmark, reports exact-match accuracy, and exports paper-ready tables and figures from the same repository. The current zero-shot checkpoint reaches 65.23\% exact-match accuracy on \texttt{DocVQA validation[:256]}, which establishes a concrete baseline before formal QLoRA tuning begins.
 \end{abstract}
 
 \section{Introduction}
@@ -57,11 +57,11 @@ The method section will describe the end-to-end reproduction pipeline. It will i
 
 \section{Experiments}
 \label{sec:experiments}
-The experiments section will report the hardware budget, software environment, dataset split usage, and training/evaluation procedure. In the current project plan, all experiments are designed to run through WSL2 with a Miniconda-managed environment and a single GTX 1080 Ti. This section should later expand into a concise protocol description covering baseline evaluation, QLoRA tuning, and any ablations that fit the course schedule.
+All experiments are designed to run through WSL2 with a Miniconda-managed environment and a single GTX 1080 Ti. The currently verified software stack uses Python 3.10 together with a CUDA-enabled PyTorch 2.5.1 installation and Transformers 4.46.0 inside the \texttt{smolvlm-docvqa-exp} environment. Baseline evaluation is already verified end to end on the \texttt{DocVQA} validation split, while the next stage is to validate the full QLoRA training run in the same environment.
 
 \section{Results}
 \label{sec:results}
-The results section will present exact-match accuracy together with exported tables and lightweight figures produced by the repository scripts. Once full runs are available, this section should compare the zero-shot baseline against the QLoRA-adapted model, discuss failure cases on document reasoning questions, and connect the observed trade-offs to the lightweight deployment target.
+The current zero-shot baseline reaches 65.23\% exact-match accuracy on \texttt{validation[:256]} (\texttt{167/256}), compared with 64.84\% on \texttt{validation[:128]} (\texttt{83/128}). This mild change suggests that the baseline behavior is starting to stabilize, so the \texttt{[:256]} result is used as the initial reference number for the project. Once QLoRA runs are available, this section should compare the adapted model against the zero-shot baseline, discuss failure cases on document reasoning questions, and connect the observed trade-offs to the lightweight deployment target.
 
 \section{Conclusion}
 \label{sec:conclusion}
