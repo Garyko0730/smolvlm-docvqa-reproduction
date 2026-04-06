@@ -341,6 +341,141 @@ class Task7QLoRAEvalWorkflowTests(unittest.TestCase):
                 ],
             )
 
+    def test_comparison_export_scripts_generate_artifacts(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            metrics_paths = {
+                "baseline": temp_path / "baseline_metrics.json",
+                "ckpt50": temp_path / "ckpt50_metrics.json",
+                "ckpt100": temp_path / "ckpt100_metrics.json",
+            }
+            metrics_payloads = {
+                "baseline": {"metric": "exact_match_accuracy", "total": 256, "correct": 167, "accuracy": 0.65234375},
+                "ckpt50": {"metric": "exact_match_accuracy", "total": 256, "correct": 170, "accuracy": 0.6640625},
+                "ckpt100": {"metric": "exact_match_accuracy", "total": 256, "correct": 172, "accuracy": 0.671875},
+            }
+            for label, path in metrics_paths.items():
+                path.write_text(json.dumps(metrics_payloads[label]), encoding="utf-8")
+
+            table_dir = temp_path / "tables"
+            figure_dir = temp_path / "figures"
+            table_result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "scripts" / "export" / "export_comparison_tables.py"),
+                    "--run",
+                    f"baseline={metrics_paths['baseline']}",
+                    "--run",
+                    f"ckpt50={metrics_paths['ckpt50']}",
+                    "--run",
+                    f"ckpt100={metrics_paths['ckpt100']}",
+                    "--output-dir",
+                    str(table_dir),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            figure_result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "scripts" / "export" / "export_comparison_figures.py"),
+                    "--run",
+                    f"baseline={metrics_paths['baseline']}",
+                    "--run",
+                    f"ckpt50={metrics_paths['ckpt50']}",
+                    "--run",
+                    f"ckpt100={metrics_paths['ckpt100']}",
+                    "--output-dir",
+                    str(figure_dir),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+
+            self.assertEqual(
+                table_result.returncode,
+                0,
+                msg=f"comparison table export failed:\nstdout={table_result.stdout}\nstderr={table_result.stderr}",
+            )
+            self.assertEqual(
+                figure_result.returncode,
+                0,
+                msg=f"comparison figure export failed:\nstdout={figure_result.stdout}\nstderr={figure_result.stderr}",
+            )
+
+            markdown_path = table_dir / "comparison_metrics.md"
+            csv_table_path = table_dir / "comparison_metrics.csv"
+            text_path = figure_dir / "comparison_accuracy.txt"
+            csv_figure_path = figure_dir / "comparison_accuracy.csv"
+            self.assertTrue(markdown_path.exists())
+            self.assertTrue(csv_table_path.exists())
+            self.assertTrue(text_path.exists())
+            self.assertTrue(csv_figure_path.exists())
+
+            markdown_content = markdown_path.read_text(encoding="utf-8")
+            self.assertIn("| model | metric | total | correct | accuracy |", markdown_content)
+            self.assertIn("| baseline | exact_match_accuracy | 256 | 167 | 0.6523 |", markdown_content)
+            self.assertIn("| ckpt50 | exact_match_accuracy | 256 | 170 | 0.6641 |", markdown_content)
+            self.assertIn("| ckpt100 | exact_match_accuracy | 256 | 172 | 0.6719 |", markdown_content)
+
+            csv_table_content = csv_table_path.read_text(encoding="utf-8")
+            self.assertIn("model,metric,total,correct,accuracy", csv_table_content)
+            self.assertIn("baseline,exact_match_accuracy,256,167,0.6523", csv_table_content)
+            self.assertIn("ckpt50,exact_match_accuracy,256,170,0.6641", csv_table_content)
+            self.assertIn("ckpt100,exact_match_accuracy,256,172,0.6719", csv_table_content)
+
+            text_content = text_path.read_text(encoding="utf-8")
+            self.assertIn("baseline", text_content)
+            self.assertIn("ckpt50", text_content)
+            self.assertIn("ckpt100", text_content)
+
+            csv_figure_content = csv_figure_path.read_text(encoding="utf-8")
+            self.assertIn("model,accuracy", csv_figure_content)
+            self.assertIn("baseline,0.6523", csv_figure_content)
+            self.assertIn("ckpt50,0.6641", csv_figure_content)
+            self.assertIn("ckpt100,0.6719", csv_figure_content)
+
+    def test_comparison_export_scripts_reject_malformed_run_spec(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            table_result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "scripts" / "export" / "export_comparison_tables.py"),
+                    "--run",
+                    "baseline",
+                    "--output-dir",
+                    str(temp_path / "tables"),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            figure_result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "scripts" / "export" / "export_comparison_figures.py"),
+                    "--run",
+                    "baseline",
+                    "--output-dir",
+                    str(temp_path / "figures"),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+
+            self.assertNotEqual(table_result.returncode, 0)
+            self.assertIn("label=path", table_result.stderr)
+            self.assertNotEqual(figure_result.returncode, 0)
+            self.assertIn("label=path", figure_result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
