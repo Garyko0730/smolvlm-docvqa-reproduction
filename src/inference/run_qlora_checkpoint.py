@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+from src.inference.run_baseline import generate_predictions, get_device
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_dependencies() -> tuple[Any, Any, Any, Any]:
+    from datasets import load_dataset
+    from peft import PeftModel
+    from transformers import AutoModelForVision2Seq, AutoProcessor
+
+    return AutoModelForVision2Seq, AutoProcessor, PeftModel, load_dataset
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run DocVQA inference from a SmolVLM QLoRA checkpoint.")
+    parser.add_argument("--checkpoint", required=True, help="Path to the adapter checkpoint directory.")
+    parser.add_argument("--model-id", default="HuggingFaceTB/SmolVLM-500M-Instruct")
+    parser.add_argument("--dataset-name", default="pixparse/docvqa-single-page-questions")
+    parser.add_argument("--split", default="validation[:256]")
+    parser.add_argument("--output", required=True, help="Path to predictions JSON.")
+    parser.add_argument("--image-longest-edge", type=int, default=1536)
+    parser.add_argument("--max-new-tokens", type=int, default=32)
+    return parser.parse_args()
+
+
+def resolve_path(path_str: str) -> Path:
+    path = Path(path_str)
+    if path.is_absolute():
+        return path
+    return REPO_ROOT / path
+
+
+def load_model_and_processor(model_id: str, checkpoint_path: Path, image_longest_edge: int) -> tuple[Any, Any]:
+    AutoModelForVision2Seq, AutoProcessor, PeftModel, _ = _load_dependencies()
+    device, torch_dtype = get_device()
+
+    processor = AutoProcessor.from_pretrained(model_id, size={"longest_edge": image_longest_edge})
+    base_model = AutoModelForVision2Seq.from_pretrained(
+        model_id,
+        torch_dtype=torch_dtype,
+        _attn_implementation="eager",
+    )
+    if hasattr(base_model, "to"):
+        base_model.to(device)
+
+    adapted_model = PeftModel.from_pretrained(base_model, str(checkpoint_path))
+    if hasattr(adapted_model, "eval"):
+        adapted_model.eval()
+    return adapted_model, processor
+
+
+def main() -> None:
+    args = parse_args()
+    checkpoint_path = resolve_path(args.checkpoint)
+    output_path = resolve_path(args.output)
+    _, _, _, load_dataset = _load_dependencies()
+    device, _ = get_device()
+
+    model, processor = load_model_and_processor(
+        model_id=args.model_id,
+        checkpoint_path=checkpoint_path,
+        image_longest_edge=args.image_longest_edge,
+    )
+    dataset = load_dataset(args.dataset_name, split=args.split)
+    predictions = generate_predictions(
+        dataset=dataset,
+        processor=processor,
+        model=model,
+        device=device,
+        max_new_tokens=args.max_new_tokens,
+    )
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(predictions, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"checkpoint={checkpoint_path}")
+    print(f"saved_predictions={output_path}")
+
+
+if __name__ == "__main__":
+    main()
