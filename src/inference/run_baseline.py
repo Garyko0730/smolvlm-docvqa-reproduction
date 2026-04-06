@@ -37,7 +37,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--image-longest-edge",
         type=int,
-        default=512,
+        default=1536,
         help="Longest image edge used by the processor.",
     )
     parser.add_argument(
@@ -68,6 +68,14 @@ def prepare_image(image: Any) -> Any:
     return image
 
 
+def build_prompt_text(question: str) -> str:
+    return (
+        "Answer the question with the shortest exact text span copied from the document. "
+        "Reply with answer only. "
+        f"Question: {question}"
+    )
+
+
 def move_to_device(inputs: dict[str, Any], device: str) -> dict[str, Any]:
     moved: dict[str, Any] = {}
     for key, value in inputs.items():
@@ -87,12 +95,13 @@ def generate_predictions(
     for index, row in enumerate(dataset, 1):
         image = prepare_image(row["image"])
         question = row["question"]
+        user_text = build_prompt_text(question)
         messages = [
             {
                 "role": "user",
                 "content": [
                     {"type": "image"},
-                    {"type": "text", "text": question},
+                    {"type": "text", "text": user_text},
                 ],
             }
         ]

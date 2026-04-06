@@ -76,14 +76,22 @@ class FakeTensor:
 
 
 class _Processor:
+    def __init__(self, size=None):
+        self.size = size
+
     @classmethod
     def from_pretrained(cls, *args, **kwargs):
-        return cls()
+        return cls(size=kwargs.get("size"))
 
     def apply_chat_template(self, messages, add_generation_prompt=True):
-        return "PROMPT"
+        return messages[0]["content"][1]["text"]
 
     def __call__(self, text, images, return_tensors="pt"):
+        expected_prompt = "Answer the question with the shortest exact text span copied from the document."
+        if expected_prompt not in text:
+            raise ValueError("baseline prompt must request the shortest exact document span")
+        if self.size != {"longest_edge": 1536}:
+            raise ValueError(f"unexpected processor size: {self.size!r}")
         image = images[0]
         if getattr(image, "mode", None) != "RGB":
             raise ValueError("image must be converted to RGB before processing")
