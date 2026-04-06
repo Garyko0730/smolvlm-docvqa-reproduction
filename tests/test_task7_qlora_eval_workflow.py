@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 import os
 import subprocess
@@ -417,27 +418,50 @@ class Task7QLoRAEvalWorkflowTests(unittest.TestCase):
             self.assertTrue(csv_figure_path.exists())
 
             markdown_content = markdown_path.read_text(encoding="utf-8")
-            self.assertIn("| model | metric | total | correct | accuracy |", markdown_content)
-            self.assertIn("| baseline | exact_match_accuracy | 256 | 167 | 0.6523 |", markdown_content)
-            self.assertIn("| ckpt50 | exact_match_accuracy | 256 | 170 | 0.6641 |", markdown_content)
-            self.assertIn("| ckpt100 | exact_match_accuracy | 256 | 172 | 0.6719 |", markdown_content)
+            self.assertEqual(
+                markdown_content.splitlines(),
+                [
+                    "| model | metric | total | correct | accuracy |",
+                    "| --- | --- | ---: | ---: | ---: |",
+                    "| baseline | exact_match_accuracy | 256 | 167 | 0.6523 |",
+                    "| ckpt50 | exact_match_accuracy | 256 | 170 | 0.6641 |",
+                    "| ckpt100 | exact_match_accuracy | 256 | 172 | 0.6719 |",
+                ],
+            )
 
-            csv_table_content = csv_table_path.read_text(encoding="utf-8")
-            self.assertIn("model,metric,total,correct,accuracy", csv_table_content)
-            self.assertIn("baseline,exact_match_accuracy,256,167,0.6523", csv_table_content)
-            self.assertIn("ckpt50,exact_match_accuracy,256,170,0.6641", csv_table_content)
-            self.assertIn("ckpt100,exact_match_accuracy,256,172,0.6719", csv_table_content)
+            with open(csv_table_path, "r", encoding="utf-8", newline="") as handle:
+                table_rows = list(csv.reader(handle))
+            self.assertEqual(
+                table_rows,
+                [
+                    ["model", "metric", "total", "correct", "accuracy"],
+                    ["baseline", "exact_match_accuracy", "256", "167", "0.6523"],
+                    ["ckpt50", "exact_match_accuracy", "256", "170", "0.6641"],
+                    ["ckpt100", "exact_match_accuracy", "256", "172", "0.6719"],
+                ],
+            )
 
             text_content = text_path.read_text(encoding="utf-8")
-            self.assertIn("baseline", text_content)
-            self.assertIn("ckpt50", text_content)
-            self.assertIn("ckpt100", text_content)
+            self.assertEqual(
+                text_content.splitlines(),
+                [
+                    "baseline: 0.6523 (167/256) [#############-------]",
+                    "ckpt50: 0.6641 (170/256) [#############-------]",
+                    "ckpt100: 0.6719 (172/256) [#############-------]",
+                ],
+            )
 
-            csv_figure_content = csv_figure_path.read_text(encoding="utf-8")
-            self.assertIn("model,accuracy", csv_figure_content)
-            self.assertIn("baseline,0.6523", csv_figure_content)
-            self.assertIn("ckpt50,0.6641", csv_figure_content)
-            self.assertIn("ckpt100,0.6719", csv_figure_content)
+            with open(csv_figure_path, "r", encoding="utf-8", newline="") as handle:
+                figure_rows = list(csv.reader(handle))
+            self.assertEqual(
+                figure_rows,
+                [
+                    ["model", "accuracy"],
+                    ["baseline", "0.6523"],
+                    ["ckpt50", "0.6641"],
+                    ["ckpt100", "0.6719"],
+                ],
+            )
 
     def test_comparison_export_scripts_reject_malformed_run_spec(self) -> None:
         with TemporaryDirectory() as temp_dir:
@@ -475,6 +499,85 @@ class Task7QLoRAEvalWorkflowTests(unittest.TestCase):
             self.assertIn("label=path", table_result.stderr)
             self.assertNotEqual(figure_result.returncode, 0)
             self.assertIn("label=path", figure_result.stderr)
+
+    def test_comparison_export_scripts_require_two_or_more_runs_and_unique_labels(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            metrics_path = temp_path / "metrics.json"
+            metrics_path.write_text(
+                json.dumps({"metric": "exact_match_accuracy", "total": 256, "correct": 167, "accuracy": 0.65234375}),
+                encoding="utf-8",
+            )
+
+            table_one_run = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "scripts" / "export" / "export_comparison_tables.py"),
+                    "--run",
+                    f"baseline={metrics_path}",
+                    "--output-dir",
+                    str(temp_path / "tables_one"),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            figure_one_run = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "scripts" / "export" / "export_comparison_figures.py"),
+                    "--run",
+                    f"baseline={metrics_path}",
+                    "--output-dir",
+                    str(temp_path / "figures_one"),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            table_duplicate_labels = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "scripts" / "export" / "export_comparison_tables.py"),
+                    "--run",
+                    f"baseline={metrics_path}",
+                    "--run",
+                    f"baseline={metrics_path}",
+                    "--output-dir",
+                    str(temp_path / "tables_dup"),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            figure_duplicate_labels = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "scripts" / "export" / "export_comparison_figures.py"),
+                    "--run",
+                    f"baseline={metrics_path}",
+                    "--run",
+                    f"baseline={metrics_path}",
+                    "--output-dir",
+                    str(temp_path / "figures_dup"),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+
+            self.assertNotEqual(table_one_run.returncode, 0)
+            self.assertIn("at least 2", table_one_run.stderr)
+            self.assertNotEqual(figure_one_run.returncode, 0)
+            self.assertIn("at least 2", figure_one_run.stderr)
+            self.assertNotEqual(table_duplicate_labels.returncode, 0)
+            self.assertIn("Duplicate run labels", table_duplicate_labels.stderr)
+            self.assertNotEqual(figure_duplicate_labels.returncode, 0)
+            self.assertIn("Duplicate run labels", figure_duplicate_labels.stderr)
 
 
 if __name__ == "__main__":
