@@ -8,6 +8,7 @@ The new evaluation pack should combine:
 
 - richer answer-quality metrics for DocVQA predictions
 - lightweight training-curve artifacts from the completed `100-step` QLoRA run
+- paper-usable PNG figures for training dynamics and checkpoint comparison
 - README updates that connect numeric results, visual artifacts, and the experiment conclusion
 
 ## Scope
@@ -18,13 +19,13 @@ This design covers:
 - adding `normalized_exact_match`
 - adding `anls`
 - exporting lightweight training-curve artifacts from `trainer_state.json`
+- exporting real PNG figures for training curves and checkpoint comparison
 - updating experiment documentation so the new metrics and curve artifacts are referenced clearly
 
 This design does not cover:
 
 - adding token-level F1 in this iteration
 - adding qualitative error-analysis labels in this iteration
-- introducing plotting libraries such as `matplotlib`
 - changing the training configuration or rerunning training
 - changing the comparison exporter interface added in the previous task
 
@@ -38,6 +39,11 @@ This evaluation pack should answer two additional questions:
 2. does the training trajectory suggest optimization progress even though validation performance remains weak?
 
 The purpose is not to overturn the current conclusion, but to make that conclusion better supported and easier to present in a course paper.
+
+The outputs should serve both repository browsing and paper writing:
+
+- text and CSV artifacts for auditability
+- real figures for direct insertion into the paper draft
 
 ## Evaluation Metrics
 
@@ -114,6 +120,7 @@ Expected artifacts:
 - `loss_curve.csv`
 - `loss_curve.md`
 - `loss_curve.txt`
+- `loss_curve.png`
 
 The artifacts should at minimum expose:
 
@@ -123,7 +130,31 @@ The artifacts should at minimum expose:
 - `grad_norm`
 - `epoch`
 
-The text artifact should provide a simple readable trend summary suitable for terminal inspection and repository browsing without depending on external plotting libraries.
+The text artifact should provide a simple readable trend summary suitable for terminal inspection and repository browsing.
+
+The PNG artifact should provide a real loss-vs-step figure:
+
+- x-axis: training step
+- y-axis: training loss
+- sized and labeled so it can be dropped into the paper with minimal cleanup
+
+## Checkpoint Comparison Figure
+
+The project already has markdown/text comparison artifacts, but that is not enough for paper-ready presentation.
+
+This design therefore also requires a real figure under:
+
+- `outputs/figures/qlora_short_run_comparison/`
+
+Expected additional artifact:
+
+- `checkpoint_comparison.png`
+
+The simplest acceptable form is a bar chart comparing:
+
+- baseline
+- `checkpoint-50`
+- `checkpoint-100`
 
 ## Architecture
 
@@ -137,9 +168,13 @@ The evaluation pack should stay split into three layers:
 ### 2. Training-Curve Export Layer
 
 - new script under `scripts/export/`
-- responsibility: read `trainer_state.json` and format training dynamics into lightweight artifacts
+- responsibility: read `trainer_state.json` and format training dynamics into lightweight artifacts plus a PNG figure
 
-### 3. Reporting Layer
+### 3. Comparison Figure Export Layer
+
+- extend the comparison export path so the same metrics inputs also generate a PNG comparison figure
+
+### 4. Reporting Layer
 
 - existing experiment README under `experiments/qlora/README.md`
 - responsibility: summarize exact match, softer metrics, and training-curve takeaways in one place
@@ -157,12 +192,18 @@ The implementation is expected to touch:
 - `scripts/export/export_training_curves.py`
   - read `trainer_state.json`
   - export CSV / Markdown / text training summaries
+  - export `loss_curve.png`
+- `scripts/export/export_comparison_figures.py`
+  - continue exporting text/CSV comparison artifacts
+  - additionally export `checkpoint_comparison.png`
 - `tests/test_task5_workflow.py`
   - add evaluator tests for new metrics
   - add export tests for training-curve artifacts
+  - add export tests for PNG figure generation
 - `experiments/qlora/README.md`
   - document the new metrics
   - document training-curve artifacts
+  - document the new PNG figures
   - connect these artifacts to the short-run interpretation
 
 ## Validation Requirements
@@ -174,7 +215,8 @@ The implementation should be considered complete only when all of the following 
 - evaluator also writes `normalized_accuracy` and `anls`
 - tests show normalized exact match is more tolerant to formatting noise than plain exact match
 - tests show ANLS gives partial credit for near-miss OCR-like answers
-- training-curve export reads the real `trainer_state.json` shape and writes all three artifact types
+- training-curve export reads the real `trainer_state.json` shape and writes CSV / Markdown / text / PNG artifacts
+- checkpoint comparison export writes a real PNG figure in addition to text-friendly artifacts
 - README references the new metrics and the training-curve outputs without contradicting the existing short-run conclusion
 
 ## Paper-Facing Result Shape
@@ -182,7 +224,8 @@ The implementation should be considered complete only when all of the following 
 After this work, the project should be able to present:
 
 - one checkpoint-comparison table with exact-match style results
-- one training-dynamics artifact showing loss descent over `100` steps
+- one training-loss figure showing loss descent over `100` steps
+- one checkpoint comparison figure for `baseline` vs `checkpoint-50` vs `checkpoint-100`
 - one paragraph explaining that optimization loss decreased while validation performance still failed to beat the baseline
 
 That combination is stronger for a course paper than reporting exact match alone.
@@ -194,11 +237,11 @@ The main risks in this iteration are:
 - overcomplicating text normalization and making the metric hard to interpret
 - drifting away from a standard ANLS definition
 - breaking existing export scripts that still expect the old metrics schema
-- adding visual artifacts that depend on heavyweight plotting libraries or unstable environments
+- adding plotting dependencies that are too heavy or brittle for the current environment
 
 The design response is:
 
 - keep exact match unchanged
 - add new metrics alongside it rather than replacing it
-- keep training visualization lightweight and text-friendly
+- keep text and CSV artifacts for auditability, but also produce real PNG figures for paper use
 - test backward compatibility around the existing baseline workflow
