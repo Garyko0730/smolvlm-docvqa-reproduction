@@ -24,12 +24,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Export training loss curves from trainer_state.json.")
     parser.add_argument(
         "--trainer-state",
-        default=str(REPO_ROOT / "outputs" / "training" / "trainer_state.json"),
+        default=str(REPO_ROOT / "outputs" / "checkpoints" / "qlora_short_run" / "checkpoint-100" / "trainer_state.json"),
         help="Path to trainer_state.json.",
     )
     parser.add_argument(
         "--output-dir",
-        default=str(REPO_ROOT / "outputs" / "figures"),
+        default=str(REPO_ROOT / "outputs" / "figures" / "qlora_short_run_training"),
         help="Directory for generated curve artifacts.",
     )
     return parser.parse_args()

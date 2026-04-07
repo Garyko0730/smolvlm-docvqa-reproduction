@@ -13,6 +13,7 @@ Run the following from the repository root inside `Ubuntu-24.04` with the `smolv
 
 ```bash
 bash scripts/train/run_qlora.sh --config configs/train/qlora_short_run.yaml
+python scripts/export/export_training_curves.py --trainer-state outputs/checkpoints/qlora_short_run/checkpoint-100/trainer_state.json --output-dir outputs/figures/qlora_short_run_training
 ```
 
 ```bash

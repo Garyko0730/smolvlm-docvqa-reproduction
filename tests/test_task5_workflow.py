@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -8,6 +9,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest import mock
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -315,6 +317,26 @@ class Task5WorkflowTests(unittest.TestCase):
                 self.assertIn(token, text_content)
             self.assertIn("2.500000", csv_content)
             self.assertIn("2.100000", csv_content)
+
+    def test_training_curve_export_cli_defaults_match_qlora_short_run_contract(self) -> None:
+        module_path = REPO_ROOT / "scripts" / "export" / "export_training_curves.py"
+        spec = importlib.util.spec_from_file_location("export_training_curves_under_test", module_path)
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        with mock.patch.object(sys, "argv", [str(module_path)]):
+            args = module.parse_args()
+
+        self.assertEqual(
+            Path(args.trainer_state),
+            REPO_ROOT / "outputs" / "checkpoints" / "qlora_short_run" / "checkpoint-100" / "trainer_state.json",
+        )
+        self.assertEqual(
+            Path(args.output_dir),
+            REPO_ROOT / "outputs" / "figures" / "qlora_short_run_training",
+        )
 
     def test_training_curve_export_rejects_missing_valid_step_loss_entries(self) -> None:
         with TemporaryDirectory() as temp_dir:
