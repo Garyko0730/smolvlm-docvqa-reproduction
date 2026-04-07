@@ -37,6 +37,6 @@ wsl -d Ubuntu-24.04 -- bash -lc "source /root/miniconda3/etc/profile.d/conda.sh 
 ## Observed Comparison
 
 - Baseline exact match: `0.6523` (`167/256`)
-- `checkpoint-50` exact match: `0.2422` (`62/256`)
-- `checkpoint-100` exact match: `0.3984` (`102/256`)
+- `checkpoint-50` exact match: `0.2421875` (`62/256`)
+- `checkpoint-100` exact match: `0.3984375` (`102/256`)
 - Decision: `checkpoint-100` improves over `checkpoint-50` but remains far below baseline, so scaling beyond `100-step` is not justified under the current setup.
