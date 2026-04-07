@@ -12,11 +12,12 @@ from unittest import mock
 
 import torch
 
-from src.inference import run_qlora_checkpoint
-
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
+from src.inference import run_qlora_checkpoint
 FAKE_TORCH = """
 from contextlib import contextmanager
 
@@ -157,7 +158,7 @@ class Task7QLoRAEvalWorkflowTests(unittest.TestCase):
         ):
             resolved = run_qlora_checkpoint.resolve_path(r"F:\demo\checkpoint-50")
 
-        self.assertEqual(resolved, Path("/mnt/f/demo/checkpoint-50"))
+        self.assertEqual(str(resolved), "/mnt/f/demo/checkpoint-50")
 
     def test_load_model_and_processor_wraps_base_model_with_adapter(self) -> None:
         fake_auto_model_cls = mock.Mock()
