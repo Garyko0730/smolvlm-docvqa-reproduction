@@ -151,6 +151,14 @@ class Task7QLoRAEvalWorkflowTests(unittest.TestCase):
         resolved = run_qlora_checkpoint.resolve_path("outputs/predictions/demo.json")
         self.assertEqual(resolved, REPO_ROOT / "outputs" / "predictions" / "demo.json")
 
+    def test_resolve_path_normalizes_windows_absolute_paths_under_wsl(self) -> None:
+        with mock.patch.object(run_qlora_checkpoint, "IS_WSL", True), mock.patch.object(
+            run_qlora_checkpoint.os, "name", "posix"
+        ):
+            resolved = run_qlora_checkpoint.resolve_path(r"F:\demo\checkpoint-50")
+
+        self.assertEqual(resolved, Path("/mnt/f/demo/checkpoint-50"))
+
     def test_load_model_and_processor_wraps_base_model_with_adapter(self) -> None:
         fake_auto_model_cls = mock.Mock()
         fake_auto_processor_cls = mock.Mock()

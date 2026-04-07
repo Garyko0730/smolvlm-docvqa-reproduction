@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import platform
+import re
 import sys
 from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+IS_WSL = os.name != "nt" and "microsoft" in platform.release().lower()
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
@@ -42,8 +46,19 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def normalize_runtime_path(path_str: str) -> Path:
+    if os.name == "nt" or not IS_WSL:
+        return Path(path_str)
+    windows_abs = re.match(r"^(?P<drive>[A-Za-z]):[\\/](?P<rest>.*)$", path_str)
+    if windows_abs:
+        drive = windows_abs.group("drive").lower()
+        rest = windows_abs.group("rest").replace("\\", "/")
+        return Path(f"/mnt/{drive}/{rest}")
+    return Path(path_str)
+
+
 def resolve_path(path_str: str) -> Path:
-    path = Path(path_str)
+    path = normalize_runtime_path(path_str)
     if path.is_absolute():
         return path
     return REPO_ROOT / path
