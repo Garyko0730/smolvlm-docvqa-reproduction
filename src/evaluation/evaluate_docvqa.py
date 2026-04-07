@@ -31,9 +31,67 @@ def _normalize_text(text: str) -> str:
     return " ".join(text.strip().lower().split())
 
 
+def _normalize_text_for_ocr(text: str) -> str:
+    normalized = _normalize_text(text)
+    normalized = re.sub(r"[\$\u20ac\u00a3\u00a5]", " ", normalized)
+    normalized = re.sub(r"(?<=\d)[,_](?=\d)", "", normalized)
+    normalized = re.sub(r"(?<=\d)\.(?=\d)", "__DECIMAL_DOT__", normalized)
+    normalized = re.sub(r"[^\w\s]", " ", normalized)
+    normalized = normalized.replace("__DECIMAL_DOT__", ".")
+    return " ".join(normalized.split())
+
+
 def _is_exact_match(prediction: str, answers: list[str]) -> bool:
     normalized_prediction = _normalize_text(prediction)
     return any(normalized_prediction == _normalize_text(answer) for answer in answers)
+
+
+def _is_normalized_exact_match(prediction: str, answers: list[str]) -> bool:
+    normalized_prediction = _normalize_text_for_ocr(prediction)
+    return any(normalized_prediction == _normalize_text_for_ocr(answer) for answer in answers)
+
+
+def _levenshtein_distance(left: str, right: str) -> int:
+    if left == right:
+        return 0
+    if not left:
+        return len(right)
+    if not right:
+        return len(left)
+
+    previous_row = list(range(len(right) + 1))
+    for left_index, left_char in enumerate(left, start=1):
+        current_row = [left_index]
+        for right_index, right_char in enumerate(right, start=1):
+            substitution_cost = 0 if left_char == right_char else 1
+            current_row.append(
+                min(
+                    previous_row[right_index] + 1,
+                    current_row[right_index - 1] + 1,
+                    previous_row[right_index - 1] + substitution_cost,
+                )
+            )
+        previous_row = current_row
+    return previous_row[-1]
+
+
+def _normalized_levenshtein_similarity(left: str, right: str) -> float:
+    max_len = max(len(left), len(right))
+    if max_len == 0:
+        return 1.0
+    distance = _levenshtein_distance(left, right)
+    return 1.0 - float(distance / max_len)
+
+
+def _sample_anls(prediction: str, answers: list[str], threshold: float = 0.5) -> float:
+    normalized_prediction = _normalize_text_for_ocr(prediction)
+    best_similarity = 0.0
+    for answer in answers:
+        normalized_answer = _normalize_text_for_ocr(answer)
+        similarity = _normalized_levenshtein_similarity(normalized_prediction, normalized_answer)
+        if similarity > best_similarity:
+            best_similarity = similarity
+    return best_similarity if best_similarity >= threshold else 0.0
 
 
 def normalize_runtime_path(path_str: str) -> Path:
@@ -75,6 +133,8 @@ def load_predictions(predictions_path: Path) -> list[dict[str, Any]]:
 def compute_metrics(predictions: list[dict[str, Any]]) -> dict[str, Any]:
     total = 0
     correct = 0
+    normalized_correct = 0
+    anls_sum = 0.0
 
     for row in predictions:
         prediction = row["prediction"]
@@ -83,13 +143,21 @@ def compute_metrics(predictions: list[dict[str, Any]]) -> dict[str, Any]:
         total += 1
         if _is_exact_match(prediction, answers):
             correct += 1
+        if _is_normalized_exact_match(prediction, answers):
+            normalized_correct += 1
+        anls_sum += _sample_anls(prediction, answers)
 
     accuracy = float(correct / total) if total else 0.0
+    normalized_accuracy = float(normalized_correct / total) if total else 0.0
+    anls = float(anls_sum / total) if total else 0.0
     return {
         "metric": "exact_match_accuracy",
         "total": total,
         "correct": correct,
         "accuracy": accuracy,
+        "normalized_correct": normalized_correct,
+        "normalized_accuracy": normalized_accuracy,
+        "anls": anls,
     }
 
 

@@ -39,6 +39,99 @@ def _copy_task5_runtime_tree(destination_root: Path) -> None:
 
 
 class Task5WorkflowTests(unittest.TestCase):
+    def test_evaluator_cli_writes_normalized_exact_match_and_anls(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            predictions_path = temp_path / "predictions.json"
+            metrics_path = temp_path / "metrics" / "baseline_metrics.json"
+            predictions_path.write_text(
+                json.dumps(
+                    [
+                        {"question_id": "q1", "prediction": "$117,047", "answers": ["117047"]},
+                        {
+                            "question_id": "q2",
+                            "prediction": "Vanderbilt Universty",
+                            "answers": ["Vanderbilt University"],
+                        },
+                        {"question_id": "q3", "prediction": "pear", "answers": ["orange"]},
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "src" / "evaluation" / "evaluate_docvqa.py"),
+                    "--predictions",
+                    str(predictions_path),
+                    "--output",
+                    str(metrics_path),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+
+            self.assertEqual(
+                completed.returncode,
+                0,
+                msg=f"evaluator failed:\nstdout={completed.stdout}\nstderr={completed.stderr}",
+            )
+            self.assertTrue(metrics_path.exists())
+
+            metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+            self.assertEqual(metrics["correct"], 0)
+            self.assertEqual(metrics["accuracy"], 0.0)
+            self.assertEqual(metrics["normalized_correct"], 1)
+            self.assertAlmostEqual(metrics["normalized_accuracy"], 1.0 / 3.0)
+            self.assertGreater(metrics["anls"], 0.6)
+            self.assertLess(metrics["anls"], 0.7)
+
+    def test_evaluator_cli_preserves_decimal_semantics_under_normalized_metrics(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            predictions_path = temp_path / "predictions.json"
+            metrics_path = temp_path / "metrics" / "baseline_metrics.json"
+            predictions_path.write_text(
+                json.dumps(
+                    [
+                        {"question_id": "q1", "prediction": "1.5", "answers": ["15"]},
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "src" / "evaluation" / "evaluate_docvqa.py"),
+                    "--predictions",
+                    str(predictions_path),
+                    "--output",
+                    str(metrics_path),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+
+            self.assertEqual(
+                completed.returncode,
+                0,
+                msg=f"evaluator failed:\nstdout={completed.stdout}\nstderr={completed.stderr}",
+            )
+            self.assertTrue(metrics_path.exists())
+
+            metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+            self.assertEqual(metrics["correct"], 0)
+            self.assertEqual(metrics["accuracy"], 0.0)
+            self.assertEqual(metrics["normalized_correct"], 0)
+            self.assertEqual(metrics["normalized_accuracy"], 0.0)
+            self.assertLess(metrics["anls"], 1.0)
+
     def test_evaluator_cli_writes_exact_match_metrics(self) -> None:
         with TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
@@ -181,6 +274,35 @@ class Task5WorkflowTests(unittest.TestCase):
 
             self.assertNotEqual(completed.returncode, 0)
             self.assertIn("answers", completed.stderr)
+            self.assertFalse(metrics_path.exists())
+
+    def test_evaluator_rejects_non_string_prediction_answers_under_extended_metrics(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            predictions_path = temp_path / "bad_non_string_answers.json"
+            metrics_path = temp_path / "metrics.json"
+            predictions_path.write_text(
+                json.dumps([{"question_id": "q1", "prediction": "apple", "answers": ["apple", 1]}]),
+                encoding="utf-8",
+            )
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "src" / "evaluation" / "evaluate_docvqa.py"),
+                    "--predictions",
+                    str(predictions_path),
+                    "--output",
+                    str(metrics_path),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn("contains non-string answers", completed.stderr)
             self.assertFalse(metrics_path.exists())
 
     def test_evaluator_rejects_invalid_prediction_value_types(self) -> None:
