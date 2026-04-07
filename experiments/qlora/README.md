@@ -10,7 +10,7 @@
 ## Reproduction Command
 
 ```bash
-wsl -d Ubuntu-24.04 -- bash -lc "source /root/miniconda3/etc/profile.d/conda.sh && conda activate smolvlm-docvqa-exp && cd /mnt/f/学习/master/自然语言处理/smolvlm-docvqa-reproduction/.worktrees/qlora-short-run && bash scripts/train/run_qlora.sh --config configs/train/qlora_short_run.yaml"
+wsl -d Ubuntu-24.04 -- bash -lc "source /root/miniconda3/etc/profile.d/conda.sh && conda activate smolvlm-docvqa-exp && cd /mnt/f/学习/master/自然语言处理/smolvlm-docvqa-reproduction/.worktrees/qlora-short-run-eval && bash scripts/train/run_qlora.sh --config configs/train/qlora_short_run.yaml"
 ```
 
 ## Observed Result
