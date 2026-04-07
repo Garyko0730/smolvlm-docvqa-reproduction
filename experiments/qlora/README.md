@@ -59,3 +59,25 @@ python scripts/export/export_comparison_figures.py --run baseline=outputs/metric
 - `checkpoint-50` exact match: `0.2421875` (`62/256`)
 - `checkpoint-100` exact match: `0.3984375` (`102/256`)
 - Decision: `checkpoint-100` improves over `checkpoint-50` but remains far below baseline, so scaling beyond `100-step` is not justified under the current setup.
+
+## Extended Metrics
+
+- Baseline: `normalized_accuracy=0.68359375`, `anls=0.7993154420828136`
+- `checkpoint-50`: `normalized_accuracy=0.25`, `anls=0.39985293186694826`
+- `checkpoint-100`: `normalized_accuracy=0.40625`, `anls=0.5268434219052613`
+
+## Figure Artifacts
+
+- Training curve artifacts:
+  - `outputs/figures/qlora_short_run_training/loss_curve.png`
+  - `outputs/figures/qlora_short_run_training/loss_curve.csv`
+  - `outputs/figures/qlora_short_run_training/loss_curve.md`
+  - `outputs/figures/qlora_short_run_training/loss_curve.txt`
+- Checkpoint comparison artifacts:
+  - `outputs/figures/qlora_short_run_comparison/checkpoint_comparison.png`
+  - `outputs/figures/qlora_short_run_comparison/comparison_accuracy.csv`
+  - `outputs/figures/qlora_short_run_comparison/comparison_accuracy.txt`
+
+## Interpretation
+
+The `100`-step short run shows a clear training loss drop, from `16.7338` at step `10` to `0.1121` at step `100`. However, validation metrics remain below baseline: baseline `normalized_accuracy/anls` is `0.6836/0.7993`, while `checkpoint-100` is `0.4063/0.5268`. Under the current setup, these real results do not support scaling the run beyond `100` steps.
