@@ -5,6 +5,11 @@ import csv
 from pathlib import Path
 from typing import Any
 
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
 try:
     from scripts.export.comparison_export_common import normalize_runtime_path, parse_and_load_comparison_runs
 except ModuleNotFoundError:
@@ -53,6 +58,27 @@ def export_text_figure(rows: list[tuple[str, dict[str, Any]]], output_path: Path
     output_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def export_png(rows: list[tuple[str, dict[str, Any]]], output_path: Path) -> None:
+    labels = [label for label, _ in rows]
+    accuracies = [float(metrics["accuracy"]) for _, metrics in rows]
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    bars = ax.bar(labels, accuracies, color="#3b82f6")
+    ax.set_ylim(0.0, 1.0)
+    ax.set_ylabel("Accuracy")
+    ax.set_title("Checkpoint Accuracy Comparison")
+    for bar, accuracy in zip(bars, accuracies):
+        ax.text(
+            bar.get_x() + bar.get_width() / 2,
+            accuracy + 0.02,
+            f"{accuracy:.4f}",
+            ha="center",
+            va="bottom",
+        )
+    fig.tight_layout()
+    fig.savefig(output_path, dpi=150)
+    plt.close(fig)
+
+
 def main() -> None:
     args = parse_args()
     try:
@@ -65,11 +91,14 @@ def main() -> None:
 
     text_path = output_dir / "comparison_accuracy.txt"
     csv_path = output_dir / "comparison_accuracy.csv"
+    png_path = output_dir / "checkpoint_comparison.png"
     export_text_figure(rows, text_path)
     export_csv(rows, csv_path)
+    export_png(rows, png_path)
 
     print(f"figure_text={text_path}")
     print(f"figure_csv={csv_path}")
+    print(f"figure_png={png_path}")
 
 
 if __name__ == "__main__":
